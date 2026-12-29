@@ -18,8 +18,6 @@ public class SqlResilienceDefaultsTests
     private readonly ISqlTransientErrorDetector _detector = SqlServerTransientErrorDetector.Default;
     private readonly FakeTimeProvider _timeProvider = new();
 
-    // ─── Null argument checks ───────────────────────────────────────────
-
     [Fact]
     public void Standard_WithNullDetector_Throws()
     {
@@ -62,12 +60,8 @@ public class SqlResilienceDefaultsTests
         act.Should().Throw<ArgumentNullException>().WithParameterName("detector");
     }
 
-    // ─── Pipeline Instantiation ─────────────────────────────────────────
-
-    // ─── Pipeline Strategy Options Invariants (Mutation Safety Gates) ──
-
     [Fact]
-    public void CreateStandardRetryOptions_ConfiguresCorrectParametersWithJitter()
+    public void CreateStandardRetryOptions_Default_ConfiguresExpectedParametersWithJitter()
     {
         var options = SqlResilienceDefaults.CreateStandardRetryOptions(_detector);
         options.MaxRetryAttempts.Should().Be(3);
@@ -78,14 +72,14 @@ public class SqlResilienceDefaultsTests
     }
 
     [Fact]
-    public void CreateStandardTimeoutOptions_Configures30Seconds()
+    public void CreateStandardTimeoutOptions_Default_Configures30Seconds()
     {
         var options = SqlResilienceDefaults.CreateStandardTimeoutOptions();
         options.Timeout.Should().Be(TimeSpan.FromSeconds(30));
     }
 
     [Fact]
-    public void CreateAggressiveRetryOptions_Configures5AttemptsWith500MsDelayAndJitter()
+    public void CreateAggressiveRetryOptions_Default_Configures5AttemptsAnd500MsDelay()
     {
         var options = SqlResilienceDefaults.CreateAggressiveRetryOptions(_detector);
         options.MaxRetryAttempts.Should().Be(5);
@@ -96,14 +90,14 @@ public class SqlResilienceDefaultsTests
     }
 
     [Fact]
-    public void CreateAggressiveTimeoutOptions_Configures60Seconds()
+    public void CreateAggressiveTimeoutOptions_Default_Configures60Seconds()
     {
         var options = SqlResilienceDefaults.CreateAggressiveTimeoutOptions();
         options.Timeout.Should().Be(TimeSpan.FromSeconds(60));
     }
 
     [Fact]
-    public void CreateConservativeRetryOptions_Configures1AttemptWith5SecondsDelayAndNoJitter()
+    public void CreateConservativeRetryOptions_Default_Configures1AttemptWith5SecondsDelay()
     {
         var options = SqlResilienceDefaults.CreateConservativeRetryOptions(_detector);
         options.MaxRetryAttempts.Should().Be(1);
@@ -114,14 +108,14 @@ public class SqlResilienceDefaultsTests
     }
 
     [Fact]
-    public void CreateConservativeTimeoutOptions_Configures120Seconds()
+    public void CreateConservativeTimeoutOptions_Default_Configures120Seconds()
     {
         var options = SqlResilienceDefaults.CreateConservativeTimeoutOptions();
         options.Timeout.Should().Be(TimeSpan.FromSeconds(120));
     }
 
     [Fact]
-    public void CreateCircuitBreakerOptions_ConfiguresSpecifiedParameters()
+    public void CreateCircuitBreakerOptions_ValidArguments_ConfiguresExpectedParameters()
     {
         var options = SqlResilienceDefaults.CreateCircuitBreakerOptions(
             _detector,
@@ -180,8 +174,6 @@ public class SqlResilienceDefaultsTests
         options.BreakDuration.Should().Be(TimeSpan.FromSeconds(25));
         options.ShouldHandle.Should().NotBeNull();
     }
-
-    // ─── Execution, Retries, Timeouts & Options ─────────────────────────
 
     [Fact]
     public async Task Standard_Pipeline_ExecutesSuccessfully()
@@ -855,10 +847,8 @@ public class SqlResilienceDefaultsTests
         callCount.Should().Be(1);
     }
 
-    // ─── Provider Shortcuts ─────────────────────────────────────────────
-
     [Fact]
-    public async Task ForSqlServer_ExecutesAndRetriesOnSqlServerTransientError()
+    public async Task ForSqlServer_TransientError_ExecutesAndRetries()
     {
         var timeProvider = new FakeTimeProvider();
         var pipeline = SqlResilienceDefaults.ForSqlServer(timeProvider);
@@ -883,7 +873,7 @@ public class SqlResilienceDefaultsTests
     }
 
     [Fact]
-    public async Task ForSqlServerWithCircuitBreaker_ExecutesAndRetriesOnSqlServerTransientError()
+    public async Task ForSqlServerWithCircuitBreaker_TransientError_ExecutesAndRetries()
     {
         var timeProvider = new FakeTimeProvider();
         var pipeline = SqlResilienceDefaults.ForSqlServerWithCircuitBreaker(timeProvider);
@@ -908,7 +898,7 @@ public class SqlResilienceDefaultsTests
     }
 
     [Fact]
-    public async Task ForPostgreSql_ExecutesAndRetriesOnPostgreSqlTransientError()
+    public async Task ForPostgreSql_TransientError_ExecutesAndRetries()
     {
         var timeProvider = new FakeTimeProvider();
         var pipeline = SqlResilienceDefaults.ForPostgreSql(timeProvider);
@@ -933,7 +923,7 @@ public class SqlResilienceDefaultsTests
     }
 
     [Fact]
-    public async Task ForPostgreSqlWithCircuitBreaker_ExecutesAndRetriesOnPostgreSqlTransientError()
+    public async Task ForPostgreSqlWithCircuitBreaker_TransientError_ExecutesAndRetries()
     {
         var timeProvider = new FakeTimeProvider();
         var pipeline = SqlResilienceDefaults.ForPostgreSqlWithCircuitBreaker(timeProvider);
@@ -958,7 +948,7 @@ public class SqlResilienceDefaultsTests
     }
 
     [Fact]
-    public async Task ForMySql_ExecutesAndRetriesOnMySqlTransientError()
+    public async Task ForMySql_TransientError_ExecutesAndRetries()
     {
         var timeProvider = new FakeTimeProvider();
         var pipeline = SqlResilienceDefaults.ForMySql(timeProvider);
@@ -983,7 +973,7 @@ public class SqlResilienceDefaultsTests
     }
 
     [Fact]
-    public async Task ForMySqlWithCircuitBreaker_ExecutesAndRetriesOnMySqlTransientError()
+    public async Task ForMySqlWithCircuitBreaker_TransientError_ExecutesAndRetries()
     {
         var timeProvider = new FakeTimeProvider();
         var pipeline = SqlResilienceDefaults.ForMySqlWithCircuitBreaker(timeProvider);
@@ -1008,7 +998,7 @@ public class SqlResilienceDefaultsTests
     }
 
     [Fact]
-    public async Task ForSqlite_ExecutesAndRetriesOnSqliteTransientError()
+    public async Task ForSqlite_TransientError_ExecutesAndRetries()
     {
         var timeProvider = new FakeTimeProvider();
         var pipeline = SqlResilienceDefaults.ForSqlite(timeProvider);
@@ -1033,7 +1023,7 @@ public class SqlResilienceDefaultsTests
     }
 
     [Fact]
-    public async Task ForSqliteWithCircuitBreaker_ExecutesAndRetriesOnSqliteTransientError()
+    public async Task ForSqliteWithCircuitBreaker_TransientError_ExecutesAndRetries()
     {
         var timeProvider = new FakeTimeProvider();
         var pipeline = SqlResilienceDefaults.ForSqliteWithCircuitBreaker(timeProvider);
@@ -1058,7 +1048,7 @@ public class SqlResilienceDefaultsTests
     }
 
     [Fact]
-    public async Task ForOracle_ExecutesAndRetriesOnOracleTransientError()
+    public async Task ForOracle_TransientError_ExecutesAndRetries()
     {
         var timeProvider = new FakeTimeProvider();
         var pipeline = SqlResilienceDefaults.ForOracle(timeProvider);
@@ -1083,7 +1073,7 @@ public class SqlResilienceDefaultsTests
     }
 
     [Fact]
-    public async Task ForOracleWithCircuitBreaker_ExecutesAndRetriesOnOracleTransientError()
+    public async Task ForOracleWithCircuitBreaker_TransientError_ExecutesAndRetries()
     {
         var timeProvider = new FakeTimeProvider();
         var pipeline = SqlResilienceDefaults.ForOracleWithCircuitBreaker(timeProvider);
@@ -1106,8 +1096,6 @@ public class SqlResilienceDefaultsTests
         var defaultPipeline = SqlResilienceDefaults.ForOracleWithCircuitBreaker();
         defaultPipeline.Should().NotBeNull();
     }
-
-    // ─── Canonical IResiliencePipeline Factory Methods Tests ───────────────────
 
     [Fact]
     public void StandardPipeline_WithNullDetector_Throws()
@@ -1138,7 +1126,7 @@ public class SqlResilienceDefaultsTests
     }
 
     [Fact]
-    public async Task CanonicalPipelines_ExecuteSuccessfully()
+    public async Task CanonicalPipelines_ValidOperation_ExecuteSuccessfully()
     {
         var tp = new FakeTimeProvider();
 
@@ -1382,8 +1370,6 @@ public class SqlResilienceDefaultsTests
         // Verify attempt 2 was never executed due to cancellation during retry delay
         attempts.Should().Be(1);
     }
-
-    // ─── Timeout Strategy Tests ──────────────────────────────────────────────
 
     [Fact]
     public async Task Standard_Pipeline_WhenExecutionExceeds30Seconds_ThrowsTimeoutRejectedException()

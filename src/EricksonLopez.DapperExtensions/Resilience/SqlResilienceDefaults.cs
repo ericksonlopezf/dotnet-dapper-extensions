@@ -31,13 +31,13 @@ public static class SqlResilienceDefaults
     /// <returns>
     /// A <see cref="ResiliencePipeline"/> configured with:
     /// <list type="bullet">
-    ///   <item>3 retry attempts with exponential backoff (1s → 2s → 4s) and jitter</item>
-    ///   <item>30-second total timeout</item>
+    ///   <item><description>3 retry attempts with exponential backoff (1s → 2s → 4s) and jitter.</description></item>
+    ///   <item><description>30-second total timeout.</description></item>
     /// </list>
     /// </returns>
     /// <remarks>
     /// <para>
-    /// This method returns a <see cref="Polly.ResiliencePipeline"/> (the low-level Polly v8 type).
+    /// Returns a <see cref="Polly.ResiliencePipeline"/> (the low-level Polly v8 type).
     /// Per ADR-017, the canonical ecosystem API returns <c>EricksonLopez.Resilience.IResiliencePipeline</c>.
     /// Use the <c>For*Pipeline()</c> factory methods (e.g., <c>ForPostgreSqlPipeline()</c>,
     /// <c>ForSqlServerPipeline()</c>) to obtain the canonical <c>IResiliencePipeline</c> wrappers.
@@ -45,7 +45,7 @@ public static class SqlResilienceDefaults
     /// and are not marked <c>[Obsolete]</c>. See ADR-017.
     /// </para>
     /// </remarks>
-    /// <exception cref="ArgumentNullException"><paramref name="detector"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="detector"/> is <see langword="null"/>.</exception>
     public static ResiliencePipeline Standard(ISqlTransientErrorDetector detector, TimeProvider? timeProvider = null)
     {
         ArgumentNullException.ThrowIfNull(detector);
@@ -66,7 +66,7 @@ public static class SqlResilienceDefaults
     /// <param name="detector">The transient error detector used to evaluate database exceptions.</param>
     /// <param name="timeProvider">The optional custom time provider for testing and time virtualization.</param>
     /// <returns>A <see cref="ResiliencePipeline{T}"/> configured with retry and timeout settings.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="detector"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="detector"/> is <see langword="null"/>.</exception>
     [UnconditionalSuppressMessage("Trimming", "IL2091",
         Justification = "Polly's typed generic pipeline builder (AddRetry<TResult>) requires DynamicallyAccessedMemberTypes.All on TResult. " +
                         "TResult in this context represents a Dapper query result type, not an AOT-critical type boundary. " +
@@ -94,7 +94,7 @@ public static class SqlResilienceDefaults
     /// <param name="breakDuration">The duration the circuit remains open before transitioning to a half-open state. Defaults to 30 seconds.</param>
     /// <param name="timeProvider">The optional custom time provider for testing and time virtualization.</param>
     /// <returns>A <see cref="ResiliencePipeline"/> configured with timeout, retry, and circuit breaker.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="detector"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="detector"/> is <see langword="null"/>.</exception>
     public static ResiliencePipeline StandardWithCircuitBreaker(
         ISqlTransientErrorDetector detector,
         double failureRatio = 0.5,
@@ -126,7 +126,7 @@ public static class SqlResilienceDefaults
     /// <param name="breakDuration">The duration the circuit remains open before transitioning to a half-open state. Defaults to 30 seconds.</param>
     /// <param name="timeProvider">The optional custom time provider for testing and time virtualization.</param>
     /// <returns>A <see cref="ResiliencePipeline{T}"/> configured with retry, circuit breaker, and timeout settings.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="detector"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="detector"/> is <see langword="null"/>.</exception>
     [UnconditionalSuppressMessage("Trimming", "IL2091",
         Justification = "Polly's typed generic pipeline builder (AddRetry<TResult>, AddCircuitBreaker<TResult>) requires DynamicallyAccessedMemberTypes.All on TResult. " +
                         "TResult in this context represents a Dapper query result type, not an AOT-critical type boundary. " +
@@ -159,11 +159,11 @@ public static class SqlResilienceDefaults
     /// <returns>
     /// A <see cref="ResiliencePipeline"/> configured with:
     /// <list type="bullet">
-    ///   <item>5 retry attempts with exponential backoff (500ms → 1s → 2s → 4s → 8s) and jitter</item>
-    ///   <item>60-second total timeout</item>
+    ///   <item><description>5 retry attempts with exponential backoff (500ms → 1s → 2s → 4s → 8s) and jitter.</description></item>
+    ///   <item><description>60-second total timeout.</description></item>
     /// </list>
     /// </returns>
-    /// <exception cref="ArgumentNullException"><paramref name="detector"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="detector"/> is <see langword="null"/>.</exception>
     public static ResiliencePipeline Aggressive(ISqlTransientErrorDetector detector, TimeProvider? timeProvider = null)
     {
         ArgumentNullException.ThrowIfNull(detector);
@@ -185,11 +185,11 @@ public static class SqlResilienceDefaults
     /// <returns>
     /// A <see cref="ResiliencePipeline"/> configured with:
     /// <list type="bullet">
-    ///   <item>1 retry attempt after a 5-second wait</item>
-    ///   <item>120-second total timeout</item>
+    ///   <item><description>1 retry attempt after a 5-second wait.</description></item>
+    ///   <item><description>120-second total timeout.</description></item>
     /// </list>
     /// </returns>
-    /// <exception cref="ArgumentNullException"><paramref name="detector"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="detector"/> is <see langword="null"/>.</exception>
     public static ResiliencePipeline Conservative(ISqlTransientErrorDetector detector, TimeProvider? timeProvider = null)
     {
         ArgumentNullException.ThrowIfNull(detector);
@@ -202,8 +202,6 @@ public static class SqlResilienceDefaults
             .AddRetry(CreateConservativeRetryOptions(detector))
             .Build();
     }
-
-    // ─── Convenience provider shortcuts ────────────────────────────────────────
 
     /// <summary>
     /// Creates a standard resilience pipeline pre-configured for Microsoft SQL Server and Azure SQL transient errors.
@@ -248,9 +246,33 @@ public static class SqlResilienceDefaults
     /// <summary>
     /// Creates a standard resilience pipeline with circuit breaker pre-configured for MySQL and MariaDB.
     /// </summary>
+    /// <remarks>
+    /// Circuit-breaker pipelines maintain stateful sliding-window failure counters and must be cached as singletons
+    /// (for example via <c>AddDapperResiliencePipelines()</c>) rather than instantiated per query.
+    /// </remarks>
     /// <param name="timeProvider">The optional custom time provider for testing and time virtualization.</param>
     /// <returns>A <see cref="ResiliencePipeline"/> with circuit breaker pre-configured for MySQL.</returns>
     public static ResiliencePipeline ForMySqlWithCircuitBreaker(TimeProvider? timeProvider = null)
+        => StandardWithCircuitBreaker(MySqlTransientErrorDetector.Default, timeProvider: timeProvider);
+
+    /// <summary>
+    /// Creates a standard resilience pipeline pre-configured for MariaDB transient errors.
+    /// </summary>
+    /// <param name="timeProvider">The optional custom time provider for testing and time virtualization.</param>
+    /// <returns>A <see cref="ResiliencePipeline"/> pre-configured for MariaDB.</returns>
+    public static ResiliencePipeline ForMariaDb(TimeProvider? timeProvider = null)
+        => Standard(MySqlTransientErrorDetector.Default, timeProvider);
+
+    /// <summary>
+    /// Creates a standard resilience pipeline with circuit breaker pre-configured for MariaDB.
+    /// </summary>
+    /// <remarks>
+    /// Circuit-breaker pipelines maintain stateful sliding-window failure counters and must be cached as singletons
+    /// rather than instantiated per query.
+    /// </remarks>
+    /// <param name="timeProvider">The optional custom time provider for testing and time virtualization.</param>
+    /// <returns>A <see cref="ResiliencePipeline"/> with circuit breaker pre-configured for MariaDB.</returns>
+    public static ResiliencePipeline ForMariaDbWithCircuitBreaker(TimeProvider? timeProvider = null)
         => StandardWithCircuitBreaker(MySqlTransientErrorDetector.Default, timeProvider: timeProvider);
 
     /// <summary>
@@ -285,7 +307,6 @@ public static class SqlResilienceDefaults
     public static ResiliencePipeline ForOracleWithCircuitBreaker(TimeProvider? timeProvider = null)
         => StandardWithCircuitBreaker(OracleTransientErrorDetector.Default, timeProvider: timeProvider);
 
-    // ─── Canonical EricksonLopez.Resilience Overloads ───────────────────────────
     // These methods return the canonical IResiliencePipeline abstraction,
     // wrapping the low-level Polly pipeline via an adapter.
     // The detector classifies the error context while the resilience authority orchestrates retry and circuit-breaker execution.
@@ -297,7 +318,7 @@ public static class SqlResilienceDefaults
     /// <param name="pipelineName">The logical name assigned to the pipeline instance.</param>
     /// <param name="timeProvider">The optional custom time provider for testing and time virtualization.</param>
     /// <returns>An <see cref="IResiliencePipeline"/> wrapping the standard Polly pipeline.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="detector"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="detector"/> is <see langword="null"/>.</exception>
     public static IResiliencePipeline StandardPipeline(
         ISqlTransientErrorDetector detector,
         string pipelineName = "sql-standard",
@@ -315,7 +336,7 @@ public static class SqlResilienceDefaults
     /// <param name="breakDuration">The duration the circuit remains open before transitioning to half-open. Defaults to 30 seconds.</param>
     /// <param name="timeProvider">The optional custom time provider for testing and time virtualization.</param>
     /// <returns>An <see cref="IResiliencePipeline"/> wrapping the circuit-breaker pipeline.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="detector"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="detector"/> is <see langword="null"/>.</exception>
     public static IResiliencePipeline StandardWithCircuitBreakerPipeline(
         ISqlTransientErrorDetector detector,
         string pipelineName = "sql-standard-cb",
@@ -333,7 +354,7 @@ public static class SqlResilienceDefaults
     /// <param name="pipelineName">The logical name assigned to the pipeline instance.</param>
     /// <param name="timeProvider">The optional custom time provider for testing and time virtualization.</param>
     /// <returns>An <see cref="IResiliencePipeline"/> wrapping the aggressive Polly pipeline.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="detector"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="detector"/> is <see langword="null"/>.</exception>
     public static IResiliencePipeline AggressivePipeline(
         ISqlTransientErrorDetector detector,
         string pipelineName = "sql-aggressive",
@@ -347,14 +368,12 @@ public static class SqlResilienceDefaults
     /// <param name="pipelineName">The logical name assigned to the pipeline instance.</param>
     /// <param name="timeProvider">The optional custom time provider for testing and time virtualization.</param>
     /// <returns>An <see cref="IResiliencePipeline"/> wrapping the conservative Polly pipeline.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="detector"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="detector"/> is <see langword="null"/>.</exception>
     public static IResiliencePipeline ConservativePipeline(
         ISqlTransientErrorDetector detector,
         string pipelineName = "sql-conservative",
         TimeProvider? timeProvider = null)
         => new PollyResiliencePipeline(pipelineName, Conservative(detector, timeProvider));
-
-    // ─── Provider-specific canonical shortcuts ───────────────────────────────
 
     /// <summary>Creates a standard <see cref="IResiliencePipeline"/> pre-configured for SQL Server.</summary>
     /// <param name="timeProvider">The optional custom time provider for testing and time virtualization.</param>
@@ -392,6 +411,18 @@ public static class SqlResilienceDefaults
     public static IResiliencePipeline ForMySqlWithCircuitBreakerPipeline(TimeProvider? timeProvider = null)
         => StandardWithCircuitBreakerPipeline(MySqlTransientErrorDetector.Default, "sql-mysql-cb", timeProvider: timeProvider);
 
+    /// <summary>Creates a standard <see cref="IResiliencePipeline"/> pre-configured for MariaDB.</summary>
+    /// <param name="timeProvider">The optional custom time provider for testing and time virtualization.</param>
+    /// <returns>An <see cref="IResiliencePipeline"/> configured for MariaDB operations.</returns>
+    public static IResiliencePipeline ForMariaDbPipeline(TimeProvider? timeProvider = null)
+        => StandardPipeline(MySqlTransientErrorDetector.Default, "sql-mariadb-standard", timeProvider);
+
+    /// <summary>Creates a standard <see cref="IResiliencePipeline"/> with circuit breaker for MariaDB.</summary>
+    /// <param name="timeProvider">The optional custom time provider for testing and time virtualization.</param>
+    /// <returns>An <see cref="IResiliencePipeline"/> with circuit breaker configured for MariaDB operations.</returns>
+    public static IResiliencePipeline ForMariaDbWithCircuitBreakerPipeline(TimeProvider? timeProvider = null)
+        => StandardWithCircuitBreakerPipeline(MySqlTransientErrorDetector.Default, "sql-mariadb-cb", timeProvider: timeProvider);
+
     /// <summary>Creates a standard <see cref="IResiliencePipeline"/> pre-configured for SQLite.</summary>
     /// <param name="timeProvider">The optional custom time provider for testing and time virtualization.</param>
     /// <returns>An <see cref="IResiliencePipeline"/> configured for SQLite operations.</returns>
@@ -416,7 +447,12 @@ public static class SqlResilienceDefaults
     public static IResiliencePipeline ForOracleWithCircuitBreakerPipeline(TimeProvider? timeProvider = null)
         => StandardWithCircuitBreakerPipeline(OracleTransientErrorDetector.Default, "sql-oracle-cb", timeProvider: timeProvider);
 
-    // ─── Internal Strategy Option Factories (Tested directly for Mutation Gates) ──────────────
+    private static readonly System.Diagnostics.Metrics.Meter _resilienceMeter = new("EricksonLopez.DapperExtensions", "3.0.0");
+
+    private static readonly System.Diagnostics.Metrics.Counter<long> _resilienceRetriesCounter = _resilienceMeter.CreateCounter<long>(
+        name: "db.client.resilience.retries",
+        unit: "{retry}",
+        description: "Total resilience retries executed for database operations");
 
     internal static TimeoutStrategyOptions CreateStandardTimeoutOptions() => new()
     {
@@ -429,7 +465,12 @@ public static class SqlResilienceDefaults
         Delay = TimeSpan.FromSeconds(1),
         BackoffType = DelayBackoffType.Exponential,
         UseJitter = true,
-        ShouldHandle = new PredicateBuilder().Handle<Exception>(detector.IsTransient)
+        ShouldHandle = new PredicateBuilder().Handle<Exception>(detector.IsTransient),
+        OnRetry = _ =>
+        {
+            _resilienceRetriesCounter.Add(1, new System.Collections.Generic.KeyValuePair<string, object?>("detector", detector.GetType().Name));
+            return System.Threading.Tasks.ValueTask.CompletedTask;
+        }
     };
 
     internal static RetryStrategyOptions<T> CreateStandardRetryOptions<T>(ISqlTransientErrorDetector detector) => new()
@@ -438,7 +479,12 @@ public static class SqlResilienceDefaults
         Delay = TimeSpan.FromSeconds(1),
         BackoffType = DelayBackoffType.Exponential,
         UseJitter = true,
-        ShouldHandle = new PredicateBuilder<T>().Handle<Exception>(detector.IsTransient)
+        ShouldHandle = new PredicateBuilder<T>().Handle<Exception>(detector.IsTransient),
+        OnRetry = _ =>
+        {
+            _resilienceRetriesCounter.Add(1, new System.Collections.Generic.KeyValuePair<string, object?>("detector", detector.GetType().Name));
+            return System.Threading.Tasks.ValueTask.CompletedTask;
+        }
     };
 
     internal static TimeoutStrategyOptions CreateAggressiveTimeoutOptions() => new()
@@ -452,7 +498,12 @@ public static class SqlResilienceDefaults
         Delay = TimeSpan.FromMilliseconds(500),
         BackoffType = DelayBackoffType.Exponential,
         UseJitter = true,
-        ShouldHandle = new PredicateBuilder().Handle<Exception>(detector.IsTransient)
+        ShouldHandle = new PredicateBuilder().Handle<Exception>(detector.IsTransient),
+        OnRetry = _ =>
+        {
+            _resilienceRetriesCounter.Add(1, new System.Collections.Generic.KeyValuePair<string, object?>("detector", detector.GetType().Name));
+            return System.Threading.Tasks.ValueTask.CompletedTask;
+        }
     };
 
     internal static TimeoutStrategyOptions CreateConservativeTimeoutOptions() => new()
@@ -466,7 +517,12 @@ public static class SqlResilienceDefaults
         Delay = TimeSpan.FromSeconds(5),
         BackoffType = DelayBackoffType.Constant,
         UseJitter = false,
-        ShouldHandle = new PredicateBuilder().Handle<Exception>(detector.IsTransient)
+        ShouldHandle = new PredicateBuilder().Handle<Exception>(detector.IsTransient),
+        OnRetry = _ =>
+        {
+            _resilienceRetriesCounter.Add(1, new System.Collections.Generic.KeyValuePair<string, object?>("detector", detector.GetType().Name));
+            return System.Threading.Tasks.ValueTask.CompletedTask;
+        }
     };
 
     internal static CircuitBreakerStrategyOptions CreateCircuitBreakerOptions(

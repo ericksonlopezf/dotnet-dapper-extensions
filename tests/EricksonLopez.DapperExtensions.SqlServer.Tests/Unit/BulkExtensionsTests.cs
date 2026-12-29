@@ -14,7 +14,6 @@ namespace EricksonLopez.DapperExtensions.SqlServer.Tests.Unit;
 
 public sealed class BulkExtensionsTests
 {
-    // ─── BulkInsertAsync Validation Tests ─────────────────────────────────────
 
     [Fact]
     public async Task BulkInsertAsync_WhenConnectionNull_ThrowsArgumentNullException()
@@ -188,7 +187,7 @@ public sealed class BulkExtensionsTests
     }
 
     [Fact]
-    public void CreateSqlBulkCopy_ConfiguresAllPropertiesCorrectly()
+    public void CreateSqlBulkCopy_StandardOptions_ConfiguresAllProperties()
     {
         using var connection = new SqlConnection(_dummyConnectionString);
         using var table = new DataTable();
@@ -233,8 +232,6 @@ public sealed class BulkExtensionsTests
         await act.Should().ThrowAsync<InvalidOperationException>();
     }
 
-    // ─── BulkDeleteAsync Tests ────────────────────────────────────────────────
-
     [Fact]
     public async Task BulkDeleteAsync_WhenConnectionNull_ThrowsArgumentNullException()
     {
@@ -277,8 +274,6 @@ public sealed class BulkExtensionsTests
         result.Should().Be(42);
         connection.Spy.OpenCount.Should().Be(0);
     }
-
-    // ─── BulkUpdateAsync Tests ────────────────────────────────────────────────
 
     [Fact]
     public async Task BulkUpdateAsync_WhenConnectionNull_ThrowsArgumentNullException()
@@ -324,7 +319,7 @@ public sealed class BulkExtensionsTests
     }
 
     [Fact]
-    public void CreateSqlBulkCopy_ConfiguresBulkCopyPropertiesCorrectly()
+    public void CreateSqlBulkCopy_CustomBulkCopyOptions_ConfiguresProperties()
     {
         using var conn = new SqlConnection("Server=127.0.0.1;Database=TestDB;Integrated Security=true;TrustServerCertificate=true;");
         using var table = new DataTable();
@@ -373,5 +368,52 @@ public sealed class BulkExtensionsTests
             cancellationToken: cts.Token);
 
         await act.Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    [Fact]
+    public async Task BulkInsertAsync_ValidationBrokenStateOptionsAndQuotedDestinationIdentifiers_BehaveAsContracted()
+    {
+        using var conn = new TestAdoConnection(ConnectionState.Broken);
+        using var table = new DataTable();
+        table.Columns.Add("Id", typeof(int));
+        table.Rows.Add(1);
+
+        // Broken connection closes before OpenAsync and closes on completion + dot inside brackets/quotes
+        var copied = await conn.BulkInsertInternalAsync("[d]].bo].[tbl.v2]]col]", table, executor: (_, _, dt, _, _, _, _) => Task.FromResult(dt.Rows.Count));
+        copied.Should().Be(1);
+        conn.Spy.CloseCount.Should().Be(2);
+        conn.Spy.WasOpenAsyncCalled.Should().BeTrue();
+
+        // Valid escaped bracket, quoted with dots inside, 3-part name, and non-SqlTransaction WITH executor (allowed!)
+        await conn.BulkInsertInternalAsync("\"d\"\"b.o\".\"items\"\"v2.x\".\"t\"", table, transaction: NSubstitute.Substitute.For<DbTransaction>(), batchSize: 0, bulkCopyTimeout: 30, copyOptions: SqlBulkCopyOptions.Default, executor: (_, _, dt, _, _, _, _) => Task.FromResult(dt.Rows.Count), cancellationToken: CancellationToken.None);
+        await conn.BulkInsertInternalAsync("[a]]b.c].[d].e", table, executor: (_, _, dt, _, _, _, _) => Task.FromResult(dt.Rows.Count));
+        await conn.BulkInsertInternalAsync("db1.dbo.items", table, executor: (_, _, dt, _, _, _, _) => Task.FromResult(dt.Rows.Count));
+
+        using var tmpSqlConn = new SqlConnection("Server=127.0.0.1;Database=TestDb;Integrated Security=True;TrustServerCertificate=True;");
+        ((Action)(() => BulkExtensions.CreateSqlBulkCopy(tmpSqlConn, null, "dbo.bad;table", table, 0, 30)))
+            .Should().Throw<ArgumentException>().WithParameterName("destinationTableName").WithMessage("*Invalid SQL Server destination table identifier*");
+
+        // SqlBulkCopyOptions overload validates transaction & opens/throws on non-SqlConnection
+        using var sqlConn = new SqlConnection("Server=127.0.0.1;Database=TestDb;Integrated Security=True;TrustServerCertificate=True;");
+        var fakeTx = NSubstitute.Substitute.For<DbTransaction>();
+        await ((Func<Task>)(() => sqlConn.BulkInsertAsync("dbo.Items", table, SqlBulkCopyOptions.CheckConstraints, transaction: fakeTx)))
+            .Should().ThrowAsync<ArgumentException>().WithParameterName("transaction").WithMessage("*SqlTransaction*");
+
+        // Negative bulkCopyTimeout guard
+        await ((Func<Task>)(() => conn.BulkInsertAsync("dbo.Items", table, bulkCopyTimeout: -1)))
+            .Should().ThrowAsync<ArgumentOutOfRangeException>().WithParameterName("bulkCopyTimeout");
+
+        // Malicious / 4-part destination table names rejected
+        foreach (var badTable in new[] { "dbo.t\0x", "dbo.t;x", "dbo.t--x", "dbo.t/*x", "a.b.c.d", "bad seg.tbl", "dbo.bad seg" })
+        {
+            await ((Func<Task>)(() => conn.BulkInsertInternalAsync(badTable, table, executor: (_, _, dt, _, _, _, _) => Task.FromResult(1))))
+                .Should().ThrowAsync<ArgumentException>().WithParameterName("destinationTableName").WithMessage("*Invalid SQL Server destination table identifier*");
+        }
+
+        // BulkDeleteAsync & BulkUpdateAsync null connection and whitespace SQL guards
+        DbConnection nullConn = null!;
+        await ((Func<Task>)(() => nullConn.BulkDeleteAsync("DELETE FROM x"))).Should().ThrowAsync<ArgumentNullException>().WithParameterName("connection");
+        await ((Func<Task>)(() => nullConn.BulkUpdateAsync("UPDATE x SET y = 1"))).Should().ThrowAsync<ArgumentNullException>().WithParameterName("connection");
+        await ((Func<Task>)(() => conn.BulkDeleteAsync("  "))).Should().ThrowAsync<ArgumentException>().WithParameterName("sql");
     }
 }

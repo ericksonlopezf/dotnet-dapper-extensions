@@ -18,14 +18,12 @@ High-throughput Native AOT applications avoid reflection and runtime code emissi
 - Guaranteed 100% Native AOT compatibility with zero reflection warnings.
 - Maximum possible throughput matching hand-written ADO.NET hydration code.
 
-## Implementation Clarification: Static Methods vs. `IDataReaderMapper<T>`
+## Implementation Clarification: `IDataReaderMapper<T>` and Static Factory Methods
 
-The Roslyn generator adds two **static methods** to the annotated `partial` class:
-- `public static T ReadFromDataReader(IDataReader reader)` — maps a single row.
-- `public static Func<IDataReader, object> GetMultiMapReaderFactory()` — returns a factory for `MultiMapBuilder<T>`.
+The Roslyn generator implements `IDataReaderMapper<T>` directly on the annotated `partial` type (`class`, `record`, `struct`, `record struct`) and emits three members:
+- `public T Map(IDataReader reader) => ReadFromDataReader(reader);` — instance `IDataReaderMapper<T>` contract.
+- `public static T ReadFromDataReader(IDataReader reader)` — maps a single row with ordinal caching and `snake_case` column fallback.
+- `public static Func<IDataReader, object> GetMultiMapReaderFactory()` — returns a hoisted-ordinal factory for `MultiMapBuilder<T>` and `DapperStreamingExtensions.StreamAsync<T>`.
 
-These generated methods satisfy the `MultiMapBuilder<T>` AOT path automatically. They do **not** make the
-class implement the `IDataReaderMapper<T>` interface. `IDataReaderMapper<T>` is a **separate, manually
-implemented** interface for scenarios requiring a named, injectable mapper object. Both mechanisms are
-complementary and can be used together.
+Developers may also implement `IDataReaderMapper<T>` manually on dedicated mapper types when custom projection or constructor injection is required.
 

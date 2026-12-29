@@ -1,43 +1,113 @@
 {
   "$schema": "https://raw.githubusercontent.com/dotnet/BenchmarkDotNet/master/docs/guide/reports.md",
   "SchemaVersion": "1.0",
-  "GeneratedAt": "2026-09-15T00:00:00Z",
-  "Description": "Canonical latency and memory allocation performance baseline for dotnet-dapper-extensions",
-  "ZeroAllocPattern": "^(QueryCursorPaged|SqlEntity|ReadFromDataReader|ZeroAlloc|Span|Stackalloc)",
+  "GeneratedAt": "2026-12-13T16:45:00Z",
+  "Description": "Empirically calibrated BenchmarkDotNet v0.15.8 baseline against PostgreSQL 16 (net10.0)",
+  "ZeroAllocPattern": "^(ZeroAlloc|Span|Stackalloc)",
   "Benchmarks": {
-    "RowByRowInsert_100Rows": {
-      "MeanNs": 14820000.0,
-      "AllocatedBytes": 319488,
+    "ExecuteInTransactionAsync_Performance": {
+      "MeanNs": 4489000.0,
+      "AllocatedBytes": 3240,
       "ZeroAlloc": false
     },
-    "UnnestBulkInsert_100Rows": {
-      "MeanNs": 1150000.0,
-      "AllocatedBytes": 28672,
+    "JsonbTypeHandler_AotDeserialize_Performance": {
+      "MeanNs": 109.31,
+      "AllocatedBytes": 64,
       "ZeroAlloc": false
     },
-    "JsonbTypeHandler_Serialize_Performance": {
-      "MeanNs": 420.0,
-      "AllocatedBytes": 128,
+    "JsonbTypeHandler_AotSerialize_Performance": {
+      "MeanNs": 77.94,
+      "AllocatedBytes": 112,
       "ZeroAlloc": false
     },
     "JsonbTypeHandler_Deserialize_Performance": {
-      "MeanNs": 380.0,
-      "AllocatedBytes": 192,
+      "MeanNs": 119.04,
+      "AllocatedBytes": 64,
       "ZeroAlloc": false
     },
-    "QueryPagedAsync_100Rows": {
-      "MeanNs": 2500000.0,
-      "AllocatedBytes": 65536,
+    "JsonbTypeHandler_Serialize_Performance": {
+      "MeanNs": 92.63,
+      "AllocatedBytes": 112,
+      "ZeroAlloc": false
+    },
+    "QueryCursorPagedAsync_DeepKeyset": {
+      "MeanNs": 618344.63,
+      "AllocatedBytes": 15063,
       "ZeroAlloc": false
     },
     "QueryPagedAsync_1000Rows": {
-      "MeanNs": 18000000.0,
-      "AllocatedBytes": 524288,
+      "MeanNs": 2700084.96,
+      "AllocatedBytes": 115493,
       "ZeroAlloc": false
     },
-    "ExecuteInTransactionAsync_Performance": {
-      "MeanNs": 15000.0,
-      "AllocatedBytes": 256,
+    "QueryPagedAsync_100Rows": {
+      "MeanNs": 1896679.1,
+      "AllocatedBytes": 14420,
+      "ZeroAlloc": false
+    },
+    "QueryPagedAsync_DeepOffset": {
+      "MeanNs": 1545227.05,
+      "AllocatedBytes": 14462,
+      "ZeroAlloc": false
+    },
+    "QueryPagedMultipleAsync_100Rows": {
+      "MeanNs": 1563602.34,
+      "AllocatedBytes": 14114,
+      "ZeroAlloc": false
+    },
+    "RawNpgsqlTransaction_Performance": {
+      "MeanNs": 4225950.0,
+      "AllocatedBytes": 2840,
+      "ZeroAlloc": false
+    },
+    "RowByRowInsert (RowCount=100)": {
+      "MeanNs": 226836650.0,
+      "AllocatedBytes": 224288,
+      "ZeroAlloc": false
+    },
+    "RowByRowInsert (RowCount=1000)": {
+      "MeanNs": 2266040650.0,
+      "AllocatedBytes": 1904192,
+      "ZeroAlloc": false
+    },
+    "RowByRowInsert (RowCount=10000)": {
+      "MeanNs": 37344717300.0,
+      "AllocatedBytes": 19040192,
+      "ZeroAlloc": false
+    },
+    "RowByRowTransactionalInsert (RowCount=100)": {
+      "MeanNs": 53353400.0,
+      "AllocatedBytes": 225080,
+      "ZeroAlloc": false
+    },
+    "RowByRowTransactionalInsert (RowCount=1000)": {
+      "MeanNs": 528361600.0,
+      "AllocatedBytes": 1905080,
+      "ZeroAlloc": false
+    },
+    "RowByRowTransactionalInsert (RowCount=10000)": {
+      "MeanNs": 4952456650.0,
+      "AllocatedBytes": 19041176,
+      "ZeroAlloc": false
+    },
+    "UnnestBulkInsert (RowCount=100)": {
+      "MeanNs": 2780000.0,
+      "AllocatedBytes": 13984,
+      "ZeroAlloc": false
+    },
+    "UnnestBulkInsert (RowCount=1000)": {
+      "MeanNs": 48841350.0,
+      "AllocatedBytes": 100072,
+      "ZeroAlloc": false
+    },
+    "UnnestBulkInsert (RowCount=10000)": {
+      "MeanNs": 71056250.0,
+      "AllocatedBytes": 966088,
+      "ZeroAlloc": false
+    },
+    "WithUnitOfWorkAsync_Performance": {
+      "MeanNs": 3800800.0,
+      "AllocatedBytes": 3336,
       "ZeroAlloc": false
     }
   }

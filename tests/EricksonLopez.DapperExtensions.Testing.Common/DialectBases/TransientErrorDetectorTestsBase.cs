@@ -6,9 +6,6 @@ using Xunit;
 
 namespace EricksonLopez.DapperExtensions.Testing.Common.DialectBases;
 
-/// <summary>
-/// Abstract base class for ISqlTransientErrorDetector tests to eliminate duplication across dialect tests.
-/// </summary>
 public abstract class TransientErrorDetectorTestsBase<TDetector> where TDetector : ISqlTransientErrorDetector
 {
     protected abstract TDetector Sut { get; }

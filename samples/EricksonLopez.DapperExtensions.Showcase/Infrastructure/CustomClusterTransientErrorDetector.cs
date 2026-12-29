@@ -4,9 +4,6 @@ using EricksonLopez.DapperExtensions.Resilience;
 
 namespace EricksonLopez.DapperExtensions.Showcase.Infrastructure;
 
-/// <summary>
-/// Custom transient error detector for specialized high-availability database clusters.
-/// </summary>
 public sealed class CustomClusterTransientErrorDetector : ISqlTransientErrorDetector
 {
     public bool IsTransient(Exception exception)

@@ -22,16 +22,17 @@ await pipeline.ExecuteAsync(async ct =>
 });
 ```
 
-#### ✅ Best Practice: Wrapping the complete Unit of Work
+#### ✅ Best Practice: Wrapping connection acquisition and the complete Unit of Work
 ```csharp
-// CORRECT: On transient failure, the entire Unit of Work is disposed/rolled back
-// and recreated cleanly on the next attempt.
+// CORRECT: On transient failure, the Unit of Work and pooled connection are disposed
+// and recreated cleanly on the next retry attempt.
 await pipeline.ExecuteAsync(async ct =>
 {
+    await using var connection = await connectionFactory(ct);
     await connection.WithUnitOfWorkAsync(async (uow, token) =>
     {
-        await connection.ExecuteAsync(sql1, p1, uow.Transaction);
-        await connection.ExecuteAsync(sql2, p2, uow.Transaction);
+        await connection.ExecuteAsync(new CommandDefinition(sql1, p1, uow.Transaction, cancellationToken: token));
+        await connection.ExecuteAsync(new CommandDefinition(sql2, p2, uow.Transaction, cancellationToken: token));
     }, cancellationToken: ct);
 });
 ```
@@ -64,9 +65,10 @@ await uow.CommitAsync();
 ### Rule 3: Native AOT & Zero-Reflection Hydration (ADR-006 & ADR-013)
 When targeting Native AOT (`PublishAot=true`), avoid runtime reflection mapping:
 
-1. **Annotate Models**: Use `[SqlEntity]` on domain models.
-2. **Roslyn Generator**: Let `EricksonLopez.DapperExtensions.SourceGenerators` emit compile-time `ReadFromDataReader()` and `GetMultiMapReaderFactory()` static methods on the annotated partial class (these satisfy the `MultiMapBuilder<T>` AOT path; they are **not** implementations of `IDataReaderMapper<T>`).
-3. **Avoid Dynamic Expressions**: Dynamic SQL building should use strongly-typed builders or compile-time string constants rather than runtime expression tree visitors ([REJECT-011](adr/reject-011-custom-expression-tree-interpreters-in-dapper.md)).
+1. **Annotate Models**: Use `[SqlEntity]` on partial domain models (`class`, `record`, `struct`, `record struct`).
+2. **Roslyn Generator**: Let `EricksonLopez.DapperExtensions.SourceGenerators` emit compile-time `IDataReaderMapper<T>`, `ReadFromDataReader(IDataReader)`, and `GetMultiMapReaderFactory()` implementations directly on the annotated partial type (powering zero-reflection `MultiMapBuilder<T>` and `StreamAsync<T>`).
+3. **JSON Type Handlers**: Supply `JsonTypeInfo<T>` from a `JsonSerializerContext` (`new JsonbTypeHandler<T>(AppJsonContext.Default.MyType)`) for zero-reflection JSON/JSONB columns.
+4. **Avoid Dynamic Expressions & `dynamic`**: Reference `EricksonLopez.DapperExtensions.Analyzers` (`EL_DAP001`) to prohibit `dynamic` Dapper queries at compile time, and use strongly-typed SQL builders rather than runtime expression tree visitors ([REJECT-011](adr/reject-011-custom-expression-tree-interpreters-in-dapper.md)).
 
 ```csharp
 [SqlEntity(TableName = "customers")]
@@ -88,7 +90,7 @@ Choose the right bulk strategy based on the target relational engine:
 | **PostgreSQL** | `BulkParameters` (`UNNEST`) | 5,000 – 20,000 | Single round-trip passing native typed arrays. 10-30x faster than row-by-row. |
 | **SQL Server** | `BulkDataTableBuilder` (`SqlBulkCopy`) | 10,000 – 50,000 | Streaming binary protocol with zero SQL parsing overhead. |
 | **MySQL / MariaDB** | `BulkBuilder` (multi-row `VALUES`) | 1,000 – 2,500 | Keep total parameters below `max_allowed_packet` limit. |
-| **Oracle** | `BulkBuilder` (`INSERT ALL`) | 500 – 1,000 | Bounded by Oracle's 1,000-row limit in `INSERT ALL`. |
+| **Oracle** | `BulkBuilder` (`INSERT ALL`) | 500 (default) – 1,000 | Bounded by Oracle PL/SQL compilation and 60,000 bind variable limits. |
 | **SQLite** | `BulkBuilder` (multi-row `VALUES`) | 500 – 999 | Enforces the 999 / 32,766 SQLite parameter limit. |
 
 ---

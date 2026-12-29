@@ -1,69 +1,68 @@
 // Copyright © Erickson Lopez. MIT License.
-using System;
-using System.Data;
 using System.Diagnostics.CodeAnalysis;
+using System.Text.Json.Serialization;
 using BenchmarkDotNet.Attributes;
 using EricksonLopez.DapperExtensions.PostgreSql.TypeHandlers;
+using Npgsql;
 
 namespace EricksonLopez.DapperExtensions.PostgreSql.Benchmarks;
 
-public class TestPayload
+public sealed class TestPayload
 {
     public string Name { get; set; } = "Test";
+
     public int Value { get; set; } = 42;
+
     public bool IsActive { get; set; } = true;
 }
 
+[JsonSerializable(typeof(TestPayload))]
+internal sealed partial class BenchJsonContext : JsonSerializerContext
+{
+}
+
 [MemoryDiagnoser]
-[SimpleJob(warmupCount: 1, iterationCount: 3)]
 public class JsonbBenchmarks
 {
-    private JsonbTypeHandler<TestPayload> _handler = null!;
+    private JsonbTypeHandler<TestPayload> _reflectionHandler = null!;
+    private JsonbTypeHandler<TestPayload> _aotHandler = null!;
+    private NpgsqlParameter _parameter = null!;
     private TestPayload _payload = null!;
     private string _json = string.Empty;
 
     [GlobalSetup]
-    [UnconditionalSuppressMessage("Trimming", "IL2026",
-        Justification = "Benchmark projects are not trimmed. JsonbTypeHandler<T> requires unreferenced code only in trimmed/NativeAOT contexts.")]
+    [UnconditionalSuppressMessage("Trimming", "IL2026", Justification = "Benchmark intentionally compares reflection vs JsonTypeInfo<T> modes.")]
+    [UnconditionalSuppressMessage("AOT", "IL3050", Justification = "Benchmark intentionally compares reflection vs JsonTypeInfo<T> modes.")]
     public void Setup()
     {
-        _handler = new JsonbTypeHandler<TestPayload>();
+        _reflectionHandler = new JsonbTypeHandler<TestPayload>();
+        _aotHandler = new JsonbTypeHandler<TestPayload>(BenchJsonContext.Default.TestPayload);
+        _parameter = new NpgsqlParameter();
         _payload = new TestPayload();
 
-        // Serialize once to get the string for deserialization benchmarks
-        var parameter = new FakeDataParameter();
-        _handler.SetValue(parameter, _payload);
-        _json = parameter.Value?.ToString() ?? "{}";
+        _aotHandler.SetValue(_parameter, _payload);
+        _json = _parameter.Value?.ToString() ?? "{}";
+    }
+
+    [Benchmark(Baseline = true)]
+    public object? JsonbTypeHandler_Serialize_Performance()
+    {
+        _reflectionHandler.SetValue(_parameter, _payload);
+        return _parameter.Value;
     }
 
     [Benchmark]
-    public void JsonbTypeHandler_Serialize_Performance()
+    public object? JsonbTypeHandler_AotSerialize_Performance()
     {
-        var parameter = new FakeDataParameter();
-        _handler.SetValue(parameter, _payload);
+        _aotHandler.SetValue(_parameter, _payload);
+        return _parameter.Value;
     }
 
     [Benchmark]
-    public void JsonbTypeHandler_Deserialize_Performance()
-    {
-        var result = _handler.Parse(_json);
-    }
+    public TestPayload? JsonbTypeHandler_Deserialize_Performance()
+        => _reflectionHandler.Parse(_json);
 
-#pragma warning disable CS8767, CS8766, CS8769
-    private sealed class FakeDataParameter : IDbDataParameter
-    {
-        public string ParameterName { get; set; } = string.Empty;
-        public string SourceColumn { get; set; } = string.Empty;
-        public DbType DbType { get; set; }
-        public ParameterDirection Direction { get; set; }
-        public bool IsNullable { get; }
-        public DataRowVersion SourceVersion { get; set; }
-        public object? Value { get; set; }
-        public byte Precision { get; set; }
-        public byte Scale { get; set; }
-        public int Size { get; set; }
-    }
-#pragma warning restore CS8767, CS8766, CS8769
+    [Benchmark]
+    public TestPayload? JsonbTypeHandler_AotDeserialize_Performance()
+        => _aotHandler.Parse(_json);
 }
-
-

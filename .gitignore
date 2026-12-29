@@ -132,11 +132,9 @@ appsettings.Development.json
 [Ll]ogs/
 
 ## ====================================================================
-## AI Agents, Scratch & Local Workspace Artifacts
+## Local Workspace Artifacts
 ## ====================================================================
-.system_generated/
 scratch/
-scratch_*
 *.scratch
 
 ## ====================================================================

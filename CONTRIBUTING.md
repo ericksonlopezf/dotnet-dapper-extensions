@@ -27,18 +27,18 @@ The repository is completely self-contained; no external sibling clones or local
 git clone https://github.com/ericksonlopezf/dotnet-dapper-extensions.git dotnet-dapper-extensions
 cd dotnet-dapper-extensions
 
-# Restore and build the solution (all 11 packages + tests + samples + benchmarks)
+# Restore and build the solution (all 12 packages + tests + samples + benchmarks)
 dotnet restore EricksonLopez.DapperExtensions.slnx
 dotnet build EricksonLopez.DapperExtensions.slnx --configuration Release
 ```
 
 ### 2. Run Tests
 ```bash
-# Run all unit tests across all projects
-dotnet test EricksonLopez.DapperExtensions.slnx --configuration Release --filter "Category!=Integration"
+# Run all unit tests across all projects (default .runsettings filter)
+dotnet test EricksonLopez.DapperExtensions.slnx --configuration Release
 
-# Run integration tests (requires Docker daemon)
-dotnet test EricksonLopez.DapperExtensions.slnx --configuration Release --filter "Category=Integration"
+# Run containerized Testcontainers integration tests (requires Docker daemon)
+dotnet test EricksonLopez.DapperExtensions.slnx --configuration Release -- RunConfiguration.TestCaseFilter="Category=Integration"
 
 # Run tests with code coverage collection
 dotnet test EricksonLopez.DapperExtensions.slnx --configuration Release --collect:"XPlat Code Coverage"
@@ -70,7 +70,7 @@ Every Pull Request must strictly comply with the following automated quality sta
 
 1. **Zero Warnings as Errors**: `<TreatWarningsAsErrors>true</TreatWarningsAsErrors>` is enforced globally.
 2. **Nullable Reference Types**: `<Nullable>enable</Nullable>` is mandatory across all source files.
-3. **Strict Code Analysis**: `<AnalysisLevel>latest-recommended</AnalysisLevel>` and `<WarningLevel>5</WarningLevel>`.
+3. **Strict Code Analysis**: `<LangVersion>14.0</LangVersion>`, `<AnalysisLevel>10.0-recommended</AnalysisLevel>`, and `<WarningLevel>5</WarningLevel>`.
 4. **Clean Architecture & Single Responsibility**: One public type per file across all production libraries.
 5. **Native AOT Compliance**: `<EnableTrimAnalyzer>true</EnableTrimAnalyzer>` is enforced. Zero reflection in hot paths. Use Roslyn source generators or `IDataReaderMapper<T>` for AOT-safe hydration.
 6. **XML Documentation**: Every public type, method, and property must include comprehensive XML doc comments (`CS1591` is enforced as an error).

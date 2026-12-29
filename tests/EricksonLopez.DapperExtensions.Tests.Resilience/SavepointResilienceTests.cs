@@ -17,8 +17,6 @@ public class SavepointResilienceTests
 {
     private readonly ResiliencePipeline _pipeline = new ResiliencePipelineBuilder().Build();
 
-    // ─── Guard assertions: ExecuteInSavepointWithRetryAsync (void) ───────────────
-
     [Fact]
     public async Task ExecuteInSavepointWithRetryAsync_NullUnitOfWork_ThrowsArgumentNullException()
     {
@@ -67,8 +65,6 @@ public class SavepointResilienceTests
         await act.Should().ThrowAsync<ArgumentNullException>().WithParameterName("operation");
     }
 
-    // ─── Guard assertions: ExecuteInSavepointWithRetryAsync<TResult> ─────────────
-
     [Fact]
     public async Task ExecuteInSavepointWithRetryAsync_Generic_NullUnitOfWork_ThrowsArgumentNullException()
     {
@@ -116,8 +112,6 @@ public class SavepointResilienceTests
         var act = async () => await uow.ExecuteInSavepointWithRetryAsync<int>(pipeline, (Func<IUnitOfWork, CancellationToken, Task<int>>)null!);
         await act.Should().ThrowAsync<ArgumentNullException>().WithParameterName("operation");
     }
-
-    // ─── Happy Path ─────────────────────────────────────────────────────────────
 
     [Fact]
     public async Task ExecuteInSavepointWithRetryAsync_DefaultSavepointName_CreatesExecutesAndReleases()
@@ -260,8 +254,6 @@ public class SavepointResilienceTests
         await savepoint.Received(1).ReleaseAsync(Arg.Any<CancellationToken>());
     }
 
-    // ─── Failure and Rollback Path ──────────────────────────────────────────────
-
     [Fact]
     public async Task ExecuteInSavepointWithRetryAsync_OnException_RollsBackAndRethrows()
     {
@@ -300,10 +292,8 @@ public class SavepointResilienceTests
         await savepoint.DidNotReceive().ReleaseAsync(Arg.Any<CancellationToken>());
     }
 
-    // ─── Retry Integration ──────────────────────────────────────────────────────
-
     [Fact]
-    public async Task ExecuteInSavepointWithRetryAsync_RollsBackOnTransientFailureAndRetries()
+    public async Task ExecuteInSavepointWithRetryAsync_TransientFailure_RollsBackAndRetries()
     {
         var uow = Substitute.For<IUnitOfWork>();
         var savepoint = Substitute.For<ISavepoint>();
@@ -367,8 +357,6 @@ public class SavepointResilienceTests
         await savepoint.Received(1).RollbackAsync(Arg.Any<CancellationToken>());
         await savepoint.Received(1).ReleaseAsync(Arg.Any<CancellationToken>());
     }
-
-    // ─── EricksonLopez.Resilience IResiliencePipeline Overloads Tests ────────────
 
     [Fact]
     public async Task ExecuteInSavepointWithRetryAsync_IResiliencePipeline_Guards()

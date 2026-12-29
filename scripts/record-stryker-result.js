@@ -42,7 +42,8 @@ function main() {
   let total = 0;
   let foundReport = false;
 
-  const jsonFiles = findJsonReports(targetDir);
+  const jsonFiles = findJsonReports(targetDir)
+    .sort((a, b) => fs.statSync(b).mtimeMs - fs.statSync(a).mtimeMs);
   if (jsonFiles.length > 0) {
     try {
       const data = JSON.parse(fs.readFileSync(jsonFiles[0], 'utf8'));
@@ -64,7 +65,7 @@ function main() {
       if (total > 0 && data.mutationScore === undefined) {
         score = Math.round((killed / total) * 10000) / 100;
       }
-      foundReport = true;
+      foundReport = total > 0;
     } catch (err) {
       console.warn(`Error parsing ${jsonFiles[0]}: ${err.message}`);
     }

@@ -1,0 +1,6 @@
+<linker>
+  <assembly fullname="Microsoft.Data.SqlClient">
+    <type fullname="Microsoft.Data.SqlClient.SqlException" preserve="properties" />
+    <type fullname="Microsoft.Data.SqlClient.SqlError" preserve="properties" />
+  </assembly>
+</linker>

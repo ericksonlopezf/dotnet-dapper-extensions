@@ -1,0 +1,6 @@
+<linker>
+  <assembly fullname="Oracle.ManagedDataAccess">
+    <type fullname="Oracle.ManagedDataAccess.Client.OracleException" preserve="properties" />
+    <type fullname="Oracle.ManagedDataAccess.Client.OracleError" preserve="properties" />
+  </assembly>
+</linker>

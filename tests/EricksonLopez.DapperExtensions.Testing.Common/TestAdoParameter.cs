@@ -9,9 +9,6 @@ namespace EricksonLopez.DapperExtensions.Testing.Common;
 
 #pragma warning disable CS8765, CS8767, CS8766, CS8769, CA1010, CA1816, CA1034, CA1711
 
-/// <summary>
-/// Reusable ADO.NET parameter test double.
-/// </summary>
 public sealed class TestAdoParameter : DbParameter
 {
     public override DbType DbType { get; set; } = DbType.String;
@@ -30,9 +27,6 @@ public sealed class TestAdoParameter : DbParameter
     }
 }
 
-/// <summary>
-/// Reusable ADO.NET parameter collection test double.
-/// </summary>
 public sealed class TestAdoParameterCollection : DbParameterCollection
 {
     private readonly List<DbParameter> _parameters = new();

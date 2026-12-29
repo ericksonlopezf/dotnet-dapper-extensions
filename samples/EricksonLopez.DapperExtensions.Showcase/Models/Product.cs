@@ -4,9 +4,6 @@ using EricksonLopez.DapperExtensions;
 
 namespace EricksonLopez.DapperExtensions.Showcase.Models;
 
-/// <summary>
-/// Product entity decorated with [SqlEntity] for zero-reflection Native AOT mapping.
-/// </summary>
 [SqlEntity(TableName = "products")]
 public partial class Product
 {

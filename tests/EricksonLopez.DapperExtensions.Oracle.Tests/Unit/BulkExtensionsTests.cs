@@ -101,7 +101,7 @@ public sealed class BulkExtensionsTests
     }
 
     [Fact]
-    public async Task BulkUpsertAsync_DelegatesToBulkInsertAsync()
+    public async Task BulkUpsertAsync_ValidInput_DelegatesToBulkInsertAsync()
     {
         using var connection = new SqliteConnection("Data Source=:memory:");
         await connection.OpenAsync();
@@ -117,7 +117,7 @@ public sealed class BulkExtensionsTests
     }
 
     [Fact]
-    public async Task BulkDeleteAsync_DelegatesToBulkInsertAsync()
+    public async Task BulkDeleteAsync_ValidInput_DelegatesToBulkInsertAsync()
     {
         using var connection = new SqliteConnection("Data Source=:memory:");
         await connection.OpenAsync();
@@ -133,7 +133,7 @@ public sealed class BulkExtensionsTests
     }
 
     [Fact]
-    public async Task BulkUpdateAsync_DelegatesToBulkInsertAsync()
+    public async Task BulkUpdateAsync_ValidInput_DelegatesToBulkInsertAsync()
     {
         using var connection = new SqliteConnection("Data Source=:memory:");
         await connection.OpenAsync();
@@ -169,5 +169,65 @@ public sealed class BulkExtensionsTests
             cancellationToken: cts.Token);
 
         await act.Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    [Fact]
+    public async Task BulkInsertAsync_WithBulkBuilderMultiBatchBrokenStateRewritesAndRollback_BehavesAsContracted()
+    {
+        await ((Func<Task>)(() => ((IDbConnection)new global::EricksonLopez.DapperExtensions.Testing.Common.TestAdoConnection()).BulkInsertAsync((BulkBuilder<Item>)null!)))
+            .Should().ThrowAsync<ArgumentNullException>().WithParameterName("builder");
+
+        using var conn = new global::EricksonLopez.DapperExtensions.Testing.Common.TestAdoConnection(ConnectionState.Broken);
+        var emptyBuilder = BulkBuilder.From(Array.Empty<Item>()).Table("items").Column("id", x => x.Id);
+        (await conn.BulkInsertAsync(emptyBuilder)).Should().Be(0);
+
+        var items = new[] { new Item(1, "A"), new Item(2, "B"), new Item(3, "C") };
+        var builder = BulkBuilder.From(items)
+            .Table("items")
+            .Column("id", x => x.Id)
+            .Column("name", x => x.Name)
+            .BatchSize(2);
+
+        // Multi-batch BulkBuilder executes inside local transaction and handles Broken -> Closed -> Open -> Commit -> Close
+        var total = await conn.BulkInsertAsync(builder);
+        total.Should().Be(84); // 2 batches * TestAdoConnection default NonQuery 42
+        conn.Spy.CloseCount.Should().Be(2);
+        conn.Spy.WasOpenAsyncCalled.Should().BeTrue();
+        conn.Spy.LastTransaction!.WasCommitAsyncCalled.Should().BeTrue();
+
+        // Multi-batch via Build() with append suffix rewrite & prefix rewrite
+        var (builtSql, builtParams) = builder.Build();
+        conn.Spy.ExecutedCommands.Clear();
+        await conn.BulkInsertAsync(builtSql + " /*suf*/", builtParams);
+        conn.Spy.ExecutedCommands.Should().HaveCount(2);
+        conn.Spy.ExecutedCommands[1].Should().StartWith("INSERT ALL ").And.EndWith(" /*suf*/");
+
+        conn.Spy.ExecutedCommands.Clear();
+        await conn.BulkInsertAsync("/*hint*/ " + builtSql + " LOG ERRORS", builtParams);
+        conn.Spy.ExecutedCommands.Should().HaveCount(2);
+        conn.Spy.ExecutedCommands[1].Should().StartWith("/*hint*/ ").And.EndWith(" LOG ERRORS");
+
+        // Arbitrary invalid SQL rewrite throws InvalidOperationException
+        await ((Func<Task>)(() => conn.BulkInsertAsync("DELETE FROM totally_unrelated", builtParams)))
+            .Should().ThrowAsync<InvalidOperationException>().WithMessage("*multi-batch*");
+
+        // Batch failure triggers rollback (and swallows post-failure rollback exception to preserve root exception)
+        using var failConn = new global::EricksonLopez.DapperExtensions.Testing.Common.TestAdoConnection(ConnectionState.Open)
+        {
+            NonQueryFactory = (_, _) => throw new InvalidOperationException("Oracle exec boom"),
+            TransactionFactory = (c, iso) =>
+            {
+                var tx = new global::EricksonLopez.DapperExtensions.Testing.Common.TestAdoTransaction(c, iso);
+                tx.OnRollbackAsync = _ => Task.FromException(new TimeoutException("Rollback err"));
+                return tx;
+            }
+        };
+        await ((Func<Task>)(() => failConn.BulkInsertAsync(builder)))
+            .Should().ThrowAsync<InvalidOperationException>().WithMessage("Oracle exec boom");
+        failConn.Spy.LastTransaction!.WasRollbackAsyncCalled.Should().BeTrue();
+
+        using var failTx = failConn.BeginTransaction();
+        await ((Func<Task>)(() => failConn.BulkInsertAsync(builder, transaction: failTx))).Should().ThrowAsync<InvalidOperationException>();
+        ((global::EricksonLopez.DapperExtensions.Testing.Common.TestAdoTransaction)failTx).WasRollbackAsyncCalled.Should().BeFalse();
     }
 }

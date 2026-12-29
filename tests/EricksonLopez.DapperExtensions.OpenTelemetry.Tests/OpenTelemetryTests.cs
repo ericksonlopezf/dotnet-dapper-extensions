@@ -21,11 +21,16 @@ public class OpenTelemetryTests
     private sealed class NpgsqlCustomConnection : TestAdoConnection { }
     private sealed class SqlConnectionCustom : TestAdoConnection { }
     private sealed class MySqlCustomConnection : TestAdoConnection { }
+    private sealed class MySqlConnection : TestAdoConnection { }
     private sealed class MariaDbCustomConnection : TestAdoConnection { }
     private sealed class SqliteCustomConnection : TestAdoConnection { }
     private sealed class OracleCustomConnection : TestAdoConnection { }
     private sealed class GenericCustomConnection : TestAdoConnection { }
 
+    public OpenTelemetryTests()
+    {
+        DapperDiagnostics.Options = new DapperOpenTelemetryOptions();
+    }
 
     private sealed record MetricRecord(string InstrumentName, object Value, Dictionary<string, object?> Tags);
 
@@ -69,15 +74,15 @@ public class OpenTelemetryTests
     public void DapperDiagnostics_StaticProperties_ExposeExpectedMetadata()
     {
         DapperDiagnostics.SourceName.Should().Be("EricksonLopez.DapperExtensions");
-        DapperDiagnostics.Version.Should().Be("2.0.0");
+        DapperDiagnostics.Version.Should().Be("3.0.0");
 
         DapperDiagnostics.ActivitySource.Should().NotBeNull();
         DapperDiagnostics.ActivitySource.Name.Should().Be("EricksonLopez.DapperExtensions");
-        DapperDiagnostics.ActivitySource.Version.Should().Be("2.0.0");
+        DapperDiagnostics.ActivitySource.Version.Should().Be("3.0.0");
 
         DapperDiagnostics.Meter.Should().NotBeNull();
         DapperDiagnostics.Meter.Name.Should().Be("EricksonLopez.DapperExtensions");
-        DapperDiagnostics.Meter.Version.Should().Be("2.0.0");
+        DapperDiagnostics.Meter.Version.Should().Be("3.0.0");
 
         DapperDiagnostics.CommandDurationHistogram.Should().NotBeNull();
         DapperDiagnostics.CommandDurationHistogram.Name.Should().Be("db.client.commands.duration");
@@ -127,7 +132,7 @@ public class OpenTelemetryTests
     }
 
     [Fact]
-    public void AddDapperOpenTelemetry_ServiceCollectionExtensions()
+    public void AddDapperOpenTelemetry_ValidServices_RegistersOptionsAndConfiguresCallback()
     {
         IServiceCollection nullServices = null!;
         var act = () => nullServices.AddDapperOpenTelemetry();
@@ -160,7 +165,7 @@ public class OpenTelemetryTests
     }
 
     [Fact]
-    public async Task ResolveDbSystem_CoversAllDialects()
+    public async Task ResolveDbSystem_AllDialectConnections_ResolvesExpectedDbSystemTag()
     {
         var activities = new List<Activity>();
         using var listener = new ActivityListener
@@ -190,7 +195,7 @@ public class OpenTelemetryTests
     }
 
     [Fact]
-    public async Task ExecuteWithTelemetryAsync_Guards()
+    public async Task ExecuteWithTelemetryAsync_InvalidArguments_ThrowsArgumentException()
     {
         IDbConnection nullConn = null!;
         using var realConn = new SqliteConnection("Data Source=:memory:");
@@ -291,7 +296,7 @@ public class OpenTelemetryTests
     }
 
     [Fact]
-    public async Task QueryWithTelemetryAsync_Guards()
+    public async Task QueryWithTelemetryAsync_InvalidArguments_ThrowsArgumentException()
     {
         IDbConnection nullConn = null!;
         using var realConn = new SqliteConnection("Data Source=:memory:");
@@ -401,7 +406,7 @@ public class OpenTelemetryTests
     }
 
     [Fact]
-    public async Task TraceBulkOperationAsync_Guards()
+    public async Task TraceBulkOperationAsync_InvalidArguments_ThrowsArgumentException()
     {
         IDbConnection nullConn = null!;
         using var realConn = new SqliteConnection("Data Source=:memory:");
@@ -507,7 +512,7 @@ public class OpenTelemetryTests
         IServiceCollection nullServices = null!;
         var act = () => nullServices.AddDapperOpenTelemetry();
         var ex = act.Should().Throw<ArgumentNullException>().WithParameterName("services").Which;
-        ex.TargetSite?.DeclaringType?.Name.Should().Be(nameof(DapperOpenTelemetryServiceCollectionExtensions));
+        ex.StackTrace.Should().Contain(nameof(DapperOpenTelemetryServiceCollectionExtensions));
 
         var services = new ServiceCollection();
         services.AddDapperOpenTelemetry(options =>
@@ -566,7 +571,7 @@ public class OpenTelemetryTests
     }
 
     [Fact]
-    public void ResilienceRetriesCounter_RecordsMetric()
+    public void ResilienceRetriesCounter_OnAdd_RecordsMetric()
     {
         var (meterListener, metricRecords) = CreateMeterListener();
         using (meterListener)
@@ -658,5 +663,304 @@ public class OpenTelemetryTests
             countMetric.Should().NotBeNull();
             countMetric!.Tags["status"].Should().Be("error");
         }
+    }
+
+    [Fact]
+    public async Task ExecuteAndQueryWithTelemetryAsync_OptionsConfigured_RespectsStatementCaptureLengthAndMetrics()
+    {
+        try
+        {
+            DapperDiagnostics.Options = new DapperOpenTelemetryOptions
+            {
+                CaptureSqlStatements = false,
+                EnableMetrics = false,
+                MaxStatementLength = 10
+            };
+
+            var (meterListener, metricRecords) = CreateMeterListener();
+            using (meterListener)
+            {
+                var activities = new List<Activity>();
+                using var listener = new ActivityListener
+                {
+                    ShouldListenTo = source => source.Name == DapperDiagnostics.SourceName,
+                    Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
+                    ActivityStarted = a => activities.Add(a)
+                };
+                ActivitySource.AddActivityListener(listener);
+
+                using var connection = new SqliteConnection("Data Source=:memory:");
+                await connection.OpenAsync();
+
+                await connection.ExecuteWithTelemetryAsync("CREATE TABLE secret_users (id INT, ssn TEXT);");
+                var rows = (await connection.QueryWithTelemetryAsync<int>("SELECT 1;")).ToList();
+                rows.Should().Equal(1);
+
+                activities.Should().HaveCount(2);
+                activities[0].GetTagItem(DapperDiagnostics.TagDbStatement).Should().BeNull();
+                activities[1].GetTagItem(DapperDiagnostics.TagDbStatement).Should().BeNull();
+
+                metricRecords.Should().BeEmpty();
+
+                // Enable statement capture with MaxStatementLength = 10 to verify truncation
+                DapperDiagnostics.Options = new DapperOpenTelemetryOptions
+                {
+                    CaptureSqlStatements = true,
+                    EnableMetrics = true,
+                    MaxStatementLength = 10
+                };
+
+                await connection.ExecuteWithTelemetryAsync("INSERT INTO secret_users VALUES (1, '123-45-6789');");
+                activities.Should().HaveCount(3);
+                activities[2].GetTagItem(DapperDiagnostics.TagDbStatement).Should().Be("INSERT INT");
+
+                using var fakeConn = new SqlConnectionCustom { DataSourceValue = "sql.internal.corp" };
+                await fakeConn.TraceBulkOperationAsync("BulkInsert", "orders", _ => Task.FromResult(1));
+                activities.Should().HaveCount(4);
+                activities[3].GetTagItem(DapperDiagnostics.TagServerAddress).Should().Be("sql.internal.corp");
+            }
+        }
+        finally
+        {
+            DapperDiagnostics.Options = new DapperOpenTelemetryOptions();
+        }
+    }
+
+    [Fact]
+    public async Task RecordResilienceRetry_And_TracedExecuteAndQueryAsync_WorkCorrectly()
+    {
+        var (meterListener, metricRecords) = CreateMeterListener();
+        using (meterListener)
+        {
+            DapperDiagnostics.RecordResilienceRetry("postgresql", retryCount: 2);
+
+            var retryMetric = metricRecords.FirstOrDefault(r => r.InstrumentName == "db.client.resilience.retries");
+            retryMetric.Should().NotBeNull();
+            retryMetric!.Value.Should().Be(2L);
+            retryMetric.Tags[DapperDiagnostics.TagDbSystem].Should().Be("postgresql");
+
+            var activities = new List<Activity>();
+            using var listener = new ActivityListener
+            {
+                ShouldListenTo = source => source.Name == DapperDiagnostics.SourceName,
+                Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
+                ActivityStarted = a => activities.Add(a)
+            };
+            ActivitySource.AddActivityListener(listener);
+
+            using var connection = new SqliteConnection("Data Source=:memory:");
+            await connection.OpenAsync();
+
+            int affected = await connection.TracedExecuteAsync(
+                "CREATE TABLE t (id INT); INSERT INTO t VALUES (1);",
+                dbSystem: "sqlite");
+            affected.Should().Be(1);
+
+            var queried = (await connection.TracedQueryAsync<int>(
+                "SELECT id FROM t;",
+                dbSystem: "sqlite")).ToList();
+            queried.Should().Equal(1);
+
+            activities.Should().HaveCount(2);
+            activities[0].GetTagItem(DapperDiagnostics.TagDbSystem).Should().Be("sqlite");
+            activities[1].GetTagItem(DapperDiagnostics.TagDbSystem).Should().Be("sqlite");
+        }
+    }
+
+    [Fact]
+    public async Task ForensicRegression_MySqlConnectionDbSystem_BulkCommandCountSymmetry_SurrogateTruncation_AndNegativeRetryGuard()
+    {
+        var actNegativeRetry = () => DapperDiagnostics.RecordResilienceRetry("postgresql", -1);
+        actNegativeRetry.Should().Throw<ArgumentOutOfRangeException>();
+
+        var (meterListener, metricRecords) = CreateMeterListener();
+        using (meterListener)
+        {
+            var activities = new List<Activity>();
+            using var listener = new ActivityListener
+            {
+                ShouldListenTo = source => source.Name == DapperDiagnostics.SourceName,
+                Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
+                ActivityStarted = a => activities.Add(a)
+            };
+            ActivitySource.AddActivityListener(listener);
+
+            // 1. Exact class name "MySqlConnection" MUST classify as "mysql", NEVER "mssql"!
+            using var mysqlConn = new MySqlConnection();
+            await mysqlConn.TraceBulkOperationAsync("BulkInsert", "invoices", _ => Task.FromResult(10));
+            activities.Should().ContainSingle();
+            activities[0].GetTagItem(DapperDiagnostics.TagDbSystem).Should().Be("mysql");
+
+            // 2. Successful TraceBulkOperationAsync records status="ok" on db.client.commands.count
+            var okBulkCount = metricRecords.FirstOrDefault(r =>
+                r.InstrumentName == "db.client.commands.count" &&
+                (string?)r.Tags.GetValueOrDefault(DapperDiagnostics.TagDbOperation) == "BulkInsert" &&
+                (string?)r.Tags.GetValueOrDefault("status") == "ok");
+            okBulkCount.Should().NotBeNull();
+            okBulkCount!.Value.Should().Be(1L);
+
+            try
+            {
+                // 3. MaxStatementLength = 0 omits db.statement; surrogate-pair boundary does not emit lone high surrogate
+                DapperDiagnostics.Options = new DapperOpenTelemetryOptions { CaptureSqlStatements = true, MaxStatementLength = 0 };
+                using var sqlite = new SqliteConnection("Data Source=:memory:");
+                await sqlite.OpenAsync();
+                await sqlite.ExecuteWithTelemetryAsync("SELECT 1;");
+                activities[^1].GetTagItem(DapperDiagnostics.TagDbStatement).Should().BeNull();
+
+                // Surrogate pair '🚀' (\uD83D\uDE80) at index 9..10 with MaxStatementLength = 10 -> backs up to length 9
+                DapperDiagnostics.Options = new DapperOpenTelemetryOptions { CaptureSqlStatements = true, MaxStatementLength = 10 };
+                await sqlite.ExecuteWithTelemetryAsync("SELECT 'a🚀b';");
+                var stmt = (string?)activities[^1].GetTagItem(DapperDiagnostics.TagDbStatement);
+                stmt.Should().Be("SELECT 'a");
+                char.IsHighSurrogate(stmt![^1]).Should().BeFalse();
+            }
+            finally
+            {
+                DapperDiagnostics.Options = new DapperOpenTelemetryOptions();
+            }
+        }
+    }
+
+    [Fact]
+    public async Task TracedExecuteAndQueryAsync_GuardsNullWhitespaceServerAddressExactLengthAndSurrogateFallback_KillAllBranches()
+    {
+        try
+        {
+            // 1. Options defensive clone and null reset + RecordResilienceRetry retryCount=0 / EnableMetrics=false / empty dbSystem
+            var externalOpts = new DapperOpenTelemetryOptions { CaptureSqlStatements = false, EnableMetrics = false, MaxStatementLength = 128 };
+            DapperDiagnostics.Options = externalOpts;
+            externalOpts.CaptureSqlStatements = true;
+            externalOpts.EnableMetrics = true;
+            DapperDiagnostics.Options.CaptureSqlStatements.Should().BeFalse();
+            DapperDiagnostics.Options.EnableMetrics.Should().BeFalse();
+
+            var (meterListener, metricRecords) = CreateMeterListener();
+            using (meterListener)
+            {
+                DapperDiagnostics.RecordResilienceRetry("postgresql", retryCount: 2);
+                metricRecords.Should().BeEmpty("EnableMetrics is false");
+
+                DapperDiagnostics.Options = null!;
+                DapperDiagnostics.Options.CaptureSqlStatements.Should().BeTrue();
+                DapperDiagnostics.Options.EnableMetrics.Should().BeTrue();
+
+                DapperDiagnostics.RecordResilienceRetry("postgresql", retryCount: 0);
+                metricRecords.Should().BeEmpty("retryCount=0 is a no-op");
+
+                DapperDiagnostics.RecordResilienceRetry(dbSystem: "   ", retryCount: 1);
+                metricRecords.Should().ContainSingle(r => r.InstrumentName == "db.client.resilience.retries" && !r.Tags.ContainsKey(DapperDiagnostics.TagDbSystem));
+            }
+
+            // 2. TracedExecuteAsync & TracedQueryAsync guards + failure paths
+            System.Data.Common.DbConnection nullDbConn = null!;
+            var actExecNullConn = () => nullDbConn.TracedExecuteAsync("SELECT 1;");
+            await actExecNullConn.Should().ThrowAsync<ArgumentNullException>().WithParameterName("connection");
+            using var memSqlite = new SqliteConnection("Data Source=:memory:");
+            await memSqlite.OpenAsync();
+            var actExecEmptySql = () => memSqlite.TracedExecuteAsync("   ");
+            await actExecEmptySql.Should().ThrowAsync<ArgumentException>().WithParameterName("sql");
+
+            var actQueryNullConn = () => nullDbConn.TracedQueryAsync<int>("SELECT 1;");
+            await actQueryNullConn.Should().ThrowAsync<ArgumentNullException>().WithParameterName("connection");
+            var actQueryEmptySql = () => memSqlite.TracedQueryAsync<int>("   ");
+            await actQueryEmptySql.Should().ThrowAsync<ArgumentException>().WithParameterName("sql");
+
+            // 3. ActivityListener + Meter verifying exact tags, empty DataSource suppression, empty dbSystem fallback, Activity Name, exact length & leading surrogate pair
+            var activities = new List<Activity>();
+            using var actListener = new ActivityListener
+            {
+                ShouldListenTo = source => source.Name == DapperDiagnostics.SourceName,
+                Sample = (ref ActivityCreationOptions<ActivityContext> _) => ActivitySamplingResult.AllData,
+                ActivityStarted = a => activities.Add(a)
+            };
+            ActivitySource.AddActivityListener(actListener);
+
+            var (ml2, metrics2) = CreateMeterListener();
+            using (ml2)
+            {
+                using var customConn = new SqlConnectionCustom { DataSourceValue = "   " };
+                var actBulkEmptyOp = () => customConn.TraceBulkOperationAsync("  ", "items", _ => Task.FromResult(1));
+                await actBulkEmptyOp.Should().ThrowAsync<ArgumentException>().WithParameterName("operationName");
+                var actBulkEmptyTbl = () => customConn.TraceBulkOperationAsync("BulkMerge", "  ", _ => Task.FromResult(1));
+                await actBulkEmptyTbl.Should().ThrowAsync<ArgumentException>().WithParameterName("targetTable");
+
+                await customConn.TraceBulkOperationAsync("BulkMerge", "items", _ => Task.FromResult(5), dbSystem: "  ");
+                var bulkAct = activities[^1];
+                bulkAct.GetTagItem(DapperDiagnostics.TagDbSystem).Should().Be("mssql");
+                bulkAct.GetTagItem(DapperDiagnostics.TagServerAddress).Should().BeNull();
+                bulkAct.GetTagItem(DapperDiagnostics.TagDbName).Should().Be("TestDb");
+
+                await customConn.TraceBulkOperationAsync("BulkMerge", "items", _ => Task.FromResult(3), dbSystem: "mariadb");
+                activities[^1].GetTagItem(DapperDiagnostics.TagDbSystem).Should().Be("mariadb");
+
+                using var nonEmptyHostConn = new SqlConnectionCustom { DataSourceValue = "sql-primary.internal" };
+                await nonEmptyHostConn.TracedExecuteAsync("SELECT 1;", commandType: CommandType.Text);
+                activities[^1].GetTagItem(DapperDiagnostics.TagServerAddress).Should().Be("sql-primary.internal");
+
+                using var noDbConn = new GenericCustomConnection { CustomDatabase = "  " };
+                await noDbConn.TracedExecuteAsync("SELECT 1;", commandType: CommandType.Text);
+                activities[^1].OperationName.Should().Be("Execute");
+
+                await AssertTracedOperationOnGenericConnectionAsync(memSqlite, activities, metrics2);
+
+                // Leading surrogate pair at MaxStatementLength = 1 -> safeLen == 0 -> string.Empty
+                DapperDiagnostics.Options = new DapperOpenTelemetryOptions { CaptureSqlStatements = true, MaxStatementLength = 1 };
+                await customConn.TracedExecuteAsync("🚀", commandType: CommandType.Text);
+                activities[^1].GetTagItem(DapperDiagnostics.TagDbStatement).Should().Be(string.Empty);
+
+                // Exact length ending with high surrogate -> '>' leaves intact while '>=' would truncate
+                DapperDiagnostics.Options = new DapperOpenTelemetryOptions { CaptureSqlStatements = true, MaxStatementLength = 2 };
+                await customConn.TracedExecuteAsync("A\uD800", commandType: CommandType.Text);
+                activities[^1].GetTagItem(DapperDiagnostics.TagDbStatement).Should().Be("A\uD800");
+
+                // Exact length boundary (sql.Length == MaxStatementLength) -> untouched
+                DapperDiagnostics.Options = new DapperOpenTelemetryOptions { CaptureSqlStatements = true, MaxStatementLength = 9 };
+                await memSqlite.TracedExecuteAsync("SELECT 1;");
+                activities[^1].GetTagItem(DapperDiagnostics.TagDbStatement).Should().Be("SELECT 1;");
+
+                // Failing TracedExecuteAsync & TracedQueryAsync record error tags & error metrics
+                var actFailExec = () => memSqlite.TracedExecuteAsync("BAD EXEC SQL;", dbSystem: "sqlite-custom");
+                await actFailExec.Should().ThrowAsync<SqliteException>();
+                activities[^1].Status.Should().Be(ActivityStatusCode.Error);
+                activities[^1].GetTagItem(DapperDiagnostics.TagDbSystem).Should().Be("sqlite-custom");
+
+                var actFailQuery = () => memSqlite.TracedQueryAsync<int>("BAD QUERY SQL;", dbSystem: "sqlite-custom");
+                await actFailQuery.Should().ThrowAsync<SqliteException>();
+                activities[^1].Status.Should().Be(ActivityStatusCode.Error);
+                activities[^1].GetTagItem(DapperDiagnostics.TagDbSystem).Should().Be("sqlite-custom");
+
+                metrics2.Where(m => m.InstrumentName == "db.client.commands.count" && (string?)m.Tags.GetValueOrDefault("status") == "error")
+                    .Should().HaveCount(2);
+                metrics2.Should().Contain(m => m.InstrumentName == "db.client.commands.duration" && (string?)m.Tags.GetValueOrDefault(DapperDiagnostics.TagDbOperation) == "Execute");
+                metrics2.Should().Contain(m => m.InstrumentName == "db.client.commands.duration" && (string?)m.Tags.GetValueOrDefault(DapperDiagnostics.TagDbOperation) == "Query");
+            }
+        }
+        finally
+        {
+            DapperDiagnostics.Options = new DapperOpenTelemetryOptions();
+        }
+    }
+
+    private static async Task AssertTracedOperationOnGenericConnectionAsync(
+        SqliteConnection conn,
+        List<Activity> activities,
+        List<MetricRecord> metrics)
+    {
+        await conn.TracedExecuteAsync("CREATE TABLE IF NOT EXISTS otel_items (id INT); INSERT INTO otel_items VALUES (7);", dbSystem: "  ");
+        var execAct = activities[^1];
+        execAct.OperationName.Should().Be("Execute main");
+        execAct.GetTagItem(DapperDiagnostics.TagDbSystem).Should().Be("sqlite");
+        execAct.GetTagItem(DapperDiagnostics.TagDbOperation).Should().Be("Execute");
+        execAct.GetTagItem(DapperDiagnostics.TagDbRowsAffected).Should().Be(1);
+        execAct.GetTagItem(DapperDiagnostics.TagServerAddress).Should().BeNull();
+
+        var items = (await conn.TracedQueryAsync<int>("SELECT id FROM otel_items;", dbSystem: "")).ToList();
+        items.Should().Equal(7);
+        var queryAct = activities[^1];
+        queryAct.OperationName.Should().Be("Query main");
+        queryAct.GetTagItem(DapperDiagnostics.TagDbSystem).Should().Be("sqlite");
+        queryAct.GetTagItem(DapperDiagnostics.TagDbOperation).Should().Be("Query");
+        metrics.Should().Contain(m => m.InstrumentName == "db.client.commands.duration" && (string?)m.Tags.GetValueOrDefault(DapperDiagnostics.TagDbOperation) == "Query");
     }
 }

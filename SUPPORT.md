@@ -24,7 +24,7 @@ Before opening an issue, please check the comprehensive documentation:
 - 📋 [**API Reference**](docs/api-reference.md) — Formal documentation of all public types and signatures.
 - 🍳 [**Cookbook**](docs/cookbook.md) — Real-world production recipes (Outbox, Bulk, Keyset, Resilient Sagas).
 - 💡 [**Best Practices**](docs/best-practices.md) — Architectural rules, ADR-016 & ADR-014 mandates.
-- ⚡ [**Performance Guide**](docs/performance-guide.md) — Memory optimization and zero-allocation tuning.
+- ⚡ [**Performance Guide**](docs/performance.md) — Memory optimization and zero-allocation tuning.
 - 🛠️ [**Troubleshooting Guide**](docs/troubleshooting.md) — Diagnostics for SQLSTATE codes and connection timeouts.
 - 🔄 [**Migration Guide**](docs/migration-guide.md) — Migrating from Vanilla Dapper or Entity Framework Core.
 - ❓ [**Frequently Asked Questions (FAQ)**](docs/faq.md) — Technical FAQs and justifications.
@@ -38,6 +38,6 @@ Support is provided for current and recent major versions according to the [Secu
 
 | Version | Status | Security Updates | Bug Fixes |
 |---|:---:|:---:|:---:|
-| `2.0.x` | Active (Current) | ✅ Yes | ✅ Yes |
-| `1.2.x` | Maintenance | ✅ Yes | ⚠️ Critical only |
-| `< 1.2.0` | End of Life | ❌ No | ❌ No |
+| `3.0.x` | Active (Current) | ✅ Yes | ✅ Yes |
+| `2.0.x` | Maintenance | ⚠️ Critical only | ❌ No |
+| `< 2.0.0` | End of Life | ❌ No | ❌ No |

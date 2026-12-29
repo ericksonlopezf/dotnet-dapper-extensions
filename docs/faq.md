@@ -36,9 +36,9 @@ Technical answers and architectural rationale for commonly asked questions about
 ## 3. Native AOT & Tooling
 
 ### Q: How does Native AOT support work?
-**A:** The library enables the .NET Trim Analyzer (`EnableTrimAnalyzer=true`) across all assemblies. In addition, `EricksonLopez.DapperExtensions.SourceGenerators` analyzes classes decorated with `[SqlEntity]` and generates compile-time `ReadFromDataReader()` and `GetMultiMapReaderFactory()` static methods directly on the annotated partial class, completely bypassing reflection. These generated methods satisfy the `MultiMapBuilder<T>` AOT mapping path. `IDataReaderMapper<T>` is a separate, manually-implemented interface for custom injection scenarios.
+**A:** The library enables the .NET Trim Analyzer (`EnableTrimAnalyzer=true`) across all runtime assemblies. `EricksonLopez.DapperExtensions.SourceGenerators` analyzes partial types decorated with `[SqlEntity]` and emits compile-time `IDataReaderMapper<T>`, `ReadFromDataReader(IDataReader)`, and `GetMultiMapReaderFactory()` implementations directly on the type, completely bypassing reflection in `MultiMapBuilder<T>` and `DapperStreamingExtensions.StreamAsync<T>`. In addition, `EricksonLopez.DapperExtensions.Analyzers` (`EL_DAP001`) rejects `dynamic` Dapper queries at compile time, and all 6 JSON/JSONB type handlers accept `JsonTypeInfo<T>`.
 
 ---
 
 ### Q: What .NET versions are supported?
-**A:** All production packages multi-target `.NET 8.0`, `.NET 9.0`, and `.NET 10.0` (with `EricksonLopez.DapperExtensions.SourceGenerators` targeting `netstandard2.0` to support Roslyn analyzer hosts).
+**A:** All 10 runtime packages target pure `.NET 10.0 LTS` (`net10.0`), while `EricksonLopez.DapperExtensions.SourceGenerators` and `EricksonLopez.DapperExtensions.Analyzers` target `netstandard2.0` to support Roslyn compiler and IDE hosts.

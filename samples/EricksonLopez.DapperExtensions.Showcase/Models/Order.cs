@@ -5,9 +5,6 @@ using EricksonLopez.DapperExtensions;
 
 namespace EricksonLopez.DapperExtensions.Showcase.Models;
 
-/// <summary>
-/// Order aggregate root decorated with [SqlEntity].
-/// </summary>
 [SqlEntity(TableName = "orders")]
 public partial class Order
 {

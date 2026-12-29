@@ -7,7 +7,6 @@ using System.Threading.Tasks;
 using AwesomeAssertions;
 using EricksonLopez.DapperExtensions.MultiMap;
 using EricksonLopez.SqlBuilder;
-using EricksonLopez.SqlBuilder.Sqlite;
 using Microsoft.Data.Sqlite;
 using Xunit;
 
@@ -241,8 +240,6 @@ public sealed class MultiMapGroupedTests : IAsyncLifetime
         await act.Should().ThrowAsync<InvalidOperationException>()
             .WithMessage("*At least one entity mapping must be registered*");
     }
-
-    // ─── CancellationToken Cancellation Tests ───────────────────────────
 
     [Fact]
     public async Task QueryAsync_WhenCancellationTokenCancelled_ThrowsOperationCanceledException()

@@ -16,16 +16,15 @@ namespace EricksonLopez.DapperExtensions.Resilience;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <strong>Critical rule:</strong> Resilience pipelines must wrap the entire transactional unit — never individual statements inside an open transaction.
+/// <c>Critical rule:</c> Resilience pipelines must wrap the entire transactional unit — never individual statements inside an open transaction.
 /// </para>
 /// <para>
-/// <strong>Architecture:</strong> Overloads accepting <see cref="IResiliencePipeline"/> are the canonical API aligned with the
+/// <c>Architecture:</c> Overloads accepting <see cref="IResiliencePipeline"/> are the canonical API aligned with the
 /// EricksonLopez.Resilience ecosystem. See ADR-017.
 /// </para>
 /// </remarks>
 public static class SqlResilienceExtensions
 {
-    // ─── Execute (no result) ──────────────────────────────────────────────────
 
     /// <summary>
     /// Executes a compiled SQL command through the specified <see cref="IResiliencePipeline"/> and returns the number of affected rows.
@@ -36,7 +35,7 @@ public static class SqlResilienceExtensions
     /// <param name="transaction">The optional transaction to execute within.</param>
     /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
     /// <returns>A task representing the asynchronous operation. The task result contains the number of rows affected.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="connection"/> or <paramref name="pipeline"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="connection"/> or <paramref name="pipeline"/> is <see langword="null"/>.</exception>
     public static async Task<int> ExecuteWithResilienceAsync(
         this IDbConnection connection,
         SqlResult query,
@@ -72,7 +71,7 @@ public static class SqlResilienceExtensions
     /// <param name="transaction">The optional transaction to execute within.</param>
     /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
     /// <returns>A task representing the asynchronous operation. The task result contains the number of rows affected.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="connection"/> or <paramref name="pipeline"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="connection"/> or <paramref name="pipeline"/> is <see langword="null"/>.</exception>
     public static Task<int> ExecuteWithResilienceAsync(
         this IDbConnection connection,
         SqlResult query,
@@ -99,8 +98,6 @@ public static class SqlResilienceExtensions
             cancellationToken).AsTask();
     }
 
-    // ─── Query (collection) ───────────────────────────────────────────────────
-
     /// <summary>
     /// Executes a compiled SQL query through the specified <see cref="IResiliencePipeline"/> and returns a sequence of mapped results.
     /// </summary>
@@ -111,7 +108,7 @@ public static class SqlResilienceExtensions
     /// <param name="transaction">The optional transaction to execute within.</param>
     /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
     /// <returns>A task representing the asynchronous operation. The task result contains the sequence of mapped <typeparamref name="T"/> instances.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="connection"/> or <paramref name="pipeline"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="connection"/> or <paramref name="pipeline"/> is <see langword="null"/>.</exception>
     public static async Task<IEnumerable<T>> QueryWithResilienceAsync<T>(
         this IDbConnection connection,
         SqlResult query,
@@ -148,7 +145,7 @@ public static class SqlResilienceExtensions
     /// <param name="transaction">The optional transaction to execute within.</param>
     /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
     /// <returns>A task representing the asynchronous operation. The task result contains the sequence of mapped <typeparamref name="T"/> instances.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="connection"/> or <paramref name="pipeline"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="connection"/> or <paramref name="pipeline"/> is <see langword="null"/>.</exception>
     public static Task<IEnumerable<T>> QueryWithResilienceAsync<T>(
         this IDbConnection connection,
         SqlResult query,
@@ -175,8 +172,6 @@ public static class SqlResilienceExtensions
             cancellationToken).AsTask();
     }
 
-    // ─── QuerySingle ──────────────────────────────────────────────────────────
-
     /// <summary>
     /// Executes a compiled SQL query through the specified <see cref="IResiliencePipeline"/> and returns exactly one matching element.
     /// </summary>
@@ -187,7 +182,7 @@ public static class SqlResilienceExtensions
     /// <param name="transaction">The optional transaction to execute within.</param>
     /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
     /// <returns>A task representing the asynchronous operation. The task result contains the single matching <typeparamref name="T"/> instance.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="connection"/> or <paramref name="pipeline"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="connection"/> or <paramref name="pipeline"/> is <see langword="null"/>.</exception>
     public static async Task<T> QuerySingleWithResilienceAsync<T>(
         this IDbConnection connection,
         SqlResult query,
@@ -224,7 +219,7 @@ public static class SqlResilienceExtensions
     /// <param name="transaction">The optional transaction to execute within.</param>
     /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
     /// <returns>A task representing the asynchronous operation. The task result contains the single matching <typeparamref name="T"/> instance.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="connection"/> or <paramref name="pipeline"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="connection"/> or <paramref name="pipeline"/> is <see langword="null"/>.</exception>
     public static Task<T> QuerySingleWithResilienceAsync<T>(
         this IDbConnection connection,
         SqlResult query,
@@ -251,8 +246,6 @@ public static class SqlResilienceExtensions
             cancellationToken).AsTask();
     }
 
-    // ─── QuerySingleOrDefault ─────────────────────────────────────────────────
-
     /// <summary>
     /// Executes a compiled SQL query through the specified <see cref="IResiliencePipeline"/> and returns a single element, or a default value if no element is found.
     /// </summary>
@@ -263,7 +256,7 @@ public static class SqlResilienceExtensions
     /// <param name="transaction">The optional transaction to execute within.</param>
     /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
     /// <returns>A task representing the asynchronous operation. The task result contains the single matching <typeparamref name="T"/> instance, or <see langword="default"/> if no elements are found.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="connection"/> or <paramref name="pipeline"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="connection"/> or <paramref name="pipeline"/> is <see langword="null"/>.</exception>
     public static async Task<T?> QuerySingleOrDefaultWithResilienceAsync<T>(
         this IDbConnection connection,
         SqlResult query,
@@ -300,7 +293,7 @@ public static class SqlResilienceExtensions
     /// <param name="transaction">The optional transaction to execute within.</param>
     /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
     /// <returns>A task representing the asynchronous operation. The task result contains the single matching <typeparamref name="T"/> instance, or <see langword="default"/> if no elements are found.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="connection"/> or <paramref name="pipeline"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="connection"/> or <paramref name="pipeline"/> is <see langword="null"/>.</exception>
     public static Task<T?> QuerySingleOrDefaultWithResilienceAsync<T>(
         this IDbConnection connection,
         SqlResult query,
@@ -327,8 +320,6 @@ public static class SqlResilienceExtensions
             cancellationToken).AsTask();
     }
 
-    // ─── QueryFirst ───────────────────────────────────────────────────────────
-
     /// <summary>
     /// Executes a compiled SQL query through the specified <see cref="IResiliencePipeline"/> and returns the first matching element.
     /// </summary>
@@ -339,7 +330,7 @@ public static class SqlResilienceExtensions
     /// <param name="transaction">The optional transaction to execute within.</param>
     /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
     /// <returns>A task representing the asynchronous operation. The task result contains the first matching <typeparamref name="T"/> instance.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="connection"/> or <paramref name="pipeline"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="connection"/> or <paramref name="pipeline"/> is <see langword="null"/>.</exception>
     public static async Task<T> QueryFirstWithResilienceAsync<T>(
         this IDbConnection connection,
         SqlResult query,
@@ -376,7 +367,7 @@ public static class SqlResilienceExtensions
     /// <param name="transaction">The optional transaction to execute within.</param>
     /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
     /// <returns>A task representing the asynchronous operation. The task result contains the first matching <typeparamref name="T"/> instance.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="connection"/> or <paramref name="pipeline"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="connection"/> or <paramref name="pipeline"/> is <see langword="null"/>.</exception>
     public static Task<T> QueryFirstWithResilienceAsync<T>(
         this IDbConnection connection,
         SqlResult query,
@@ -403,8 +394,6 @@ public static class SqlResilienceExtensions
             cancellationToken).AsTask();
     }
 
-    // ─── QueryFirstOrDefault ─────────────────────────────────────────────────
-
     /// <summary>
     /// Executes a compiled SQL query through the specified <see cref="IResiliencePipeline"/> and returns the first element, or a default value if no element is found.
     /// </summary>
@@ -415,7 +404,7 @@ public static class SqlResilienceExtensions
     /// <param name="transaction">The optional transaction to execute within.</param>
     /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
     /// <returns>A task representing the asynchronous operation. The task result contains the first matching <typeparamref name="T"/> instance, or <see langword="default"/> if no elements are found.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="connection"/> or <paramref name="pipeline"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="connection"/> or <paramref name="pipeline"/> is <see langword="null"/>.</exception>
     public static async Task<T?> QueryFirstOrDefaultWithResilienceAsync<T>(
         this IDbConnection connection,
         SqlResult query,
@@ -452,7 +441,7 @@ public static class SqlResilienceExtensions
     /// <param name="transaction">The optional transaction to execute within.</param>
     /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
     /// <returns>A task representing the asynchronous operation. The task result contains the first matching <typeparamref name="T"/> instance, or <see langword="default"/> if no elements are found.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="connection"/> or <paramref name="pipeline"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="connection"/> or <paramref name="pipeline"/> is <see langword="null"/>.</exception>
     public static Task<T?> QueryFirstOrDefaultWithResilienceAsync<T>(
         this IDbConnection connection,
         SqlResult query,
@@ -479,8 +468,6 @@ public static class SqlResilienceExtensions
             cancellationToken).AsTask();
     }
 
-    // ─── ExecuteScalar ────────────────────────────────────────────────────────
-
     /// <summary>
     /// Executes a compiled SQL query through the specified <see cref="IResiliencePipeline"/> and returns the first column of the first row.
     /// </summary>
@@ -491,7 +478,7 @@ public static class SqlResilienceExtensions
     /// <param name="transaction">The optional transaction to execute within.</param>
     /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
     /// <returns>A task representing the asynchronous operation. The task result contains the scalar value of type <typeparamref name="T"/>, or <see langword="default"/> if the result is null.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="connection"/> or <paramref name="pipeline"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="connection"/> or <paramref name="pipeline"/> is <see langword="null"/>.</exception>
     public static async Task<T?> ExecuteScalarWithResilienceAsync<T>(
         this IDbConnection connection,
         SqlResult query,
@@ -528,7 +515,7 @@ public static class SqlResilienceExtensions
     /// <param name="transaction">The optional transaction to execute within.</param>
     /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
     /// <returns>A task representing the asynchronous operation. The task result contains the scalar value of type <typeparamref name="T"/>, or <see langword="default"/> if the result is null.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="connection"/> or <paramref name="pipeline"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="connection"/> or <paramref name="pipeline"/> is <see langword="null"/>.</exception>
     public static Task<T?> ExecuteScalarWithResilienceAsync<T>(
         this IDbConnection connection,
         SqlResult query,

@@ -122,6 +122,28 @@ public sealed class JsonbTypeHandlerTests
         var json = connection.ExecuteScalar<string>("SELECT @item", parameters);
         json.Should().Contain("\"code\":\"PG_JSONB\"");
     }
+
+    [Fact]
+    public void JsonbTypeHandler_NullGuardsEmptyByteAndReadOnlyMemoryAndCharArray_WorkAsContracted()
+    {
+        var actNullInfo = () => new JsonbTypeHandler<TestData>(null!);
+        actNullInfo.Should().Throw<ArgumentNullException>().WithParameterName("jsonTypeInfo");
+
+        var actRegNull = () => NpgsqlTypeHandlerRegistrar.RegisterJsonbHandler<TestData>(null!);
+        actRegNull.Should().Throw<ArgumentNullException>().WithParameterName("jsonTypeInfo");
+
+        var handler = new JsonbTypeHandler<TestData>();
+        var actNullParam = () => handler.SetValue(null!, new TestData(1, "A"));
+        actNullParam.Should().Throw<ArgumentNullException>().WithParameterName("parameter");
+
+        handler.Parse(Array.Empty<byte>()).Should().BeNull();
+        handler.Parse(ReadOnlyMemory<byte>.Empty).Should().BeNull();
+        handler.Parse("   ".ToCharArray()).Should().BeNull();
+
+        var validBytes = System.Text.Encoding.UTF8.GetBytes("{\"id\":55,\"name\":\"Mem\"}");
+        handler.Parse(new ReadOnlyMemory<byte>(validBytes)).Should().Be(new TestData(55, "Mem"));
+        handler.Parse("{\"id\":56,\"name\":\"Chars\"}".ToCharArray()).Should().Be(new TestData(56, "Chars"));
+    }
 }
 
 

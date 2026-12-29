@@ -12,8 +12,6 @@ public sealed class BulkDataTableBuilderTests
 {
     private sealed record Product(Guid Id, string Name, decimal Price, bool IsActive, int? Stock);
 
-    // ─── Argument Validation Tests ────────────────────────────────────────────
-
     [Fact]
     public void From_WhenItemsNull_ThrowsArgumentNullException()
     {
@@ -54,8 +52,6 @@ public sealed class BulkDataTableBuilderTests
         var act = () => BulkDataTableBuilder.From(products).Build();
         act.Should().Throw<InvalidOperationException>().WithMessage("*column*");
     }
-
-    // ─── Building and Mapping Tests ───────────────────────────────────────────
 
     [Fact]
     public void Build_WithItems_ReturnsPopulatedDataTable()
@@ -115,7 +111,7 @@ public sealed class BulkDataTableBuilderTests
     }
 
     [Fact]
-    public void Count_ReflectsNumberOfItems()
+    public void Count_ConstructedWithItems_ReflectsNumberOfItems()
     {
         var products = new[]
         {
@@ -159,5 +155,11 @@ public sealed class BulkDataTableBuilderTests
         table.Rows[1]["flag"].Should().Be(false);
         table.Rows[1]["description"].Should().Be("B");
         table.Rows[1]["stock"].Should().Be(42);
+
+        var actNullChar = () => BulkDataTableBuilder.From([new { Id = 1 }]).Column("Id\0bad", x => x.Id);
+        actNullChar.Should().Throw<ArgumentException>().WithParameterName("columnName").WithMessage("*null characters*");
+
+        var actDupMsg = () => BulkDataTableBuilder.From([new { Id = 1 }]).Column("Id", x => x.Id).Column("id", x => x.Id);
+        actDupMsg.Should().Throw<ArgumentException>().WithMessage("*already been mapped*");
     }
 }

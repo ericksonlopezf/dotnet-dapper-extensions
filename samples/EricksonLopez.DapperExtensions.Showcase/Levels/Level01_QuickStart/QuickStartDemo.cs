@@ -10,11 +10,12 @@ using Microsoft.Extensions.DependencyInjection;
 
 namespace EricksonLopez.DapperExtensions.Showcase.Levels.Level01_QuickStart;
 
-/// <summary>
-/// Level 1 — Quick Start: Minimal setup, dependency injection configuration, and first functional query.
-/// </summary>
-public static class QuickStartDemo
+public sealed class QuickStartDemo : ILevel
 {
+    public int LevelNumber => 1;
+    public string Title => "Quick Start";
+    Task ILevel.RunAsync() => RunAsync();
+
     public static async Task RunAsync()
     {
         ConsoleHelper.PrintHeader(1, "Quick Start", "Minimal DI setup, TypeHandlers registration, and first functional query");
@@ -29,7 +30,7 @@ public static class QuickStartDemo
             options.RegisterTransientErrorDetectors = true;
         });
 
-        var serviceProvider = services.BuildServiceProvider();
+        await using var serviceProvider = services.BuildServiceProvider();
         ConsoleHelper.PrintSuccess("DI container configured with AddDapperExtensions.");
 
         ConsoleHelper.PrintStep("2. Database Connection Creation & Initialization");

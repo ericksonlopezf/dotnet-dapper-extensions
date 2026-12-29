@@ -8,9 +8,6 @@ namespace EricksonLopez.DapperExtensions.Testing.Common;
 
 #pragma warning disable CS8765, CS8767, CS8766, CS8769, CA1010, CA1816, CA1034, CA1711
 
-/// <summary>
-/// Reusable test TimeProvider for virtualizing time and executing Polly retries/delays instantly.
-/// </summary>
 public sealed class FakeTimeProvider : TimeProvider
 {
     private DateTimeOffset _utcNow = DateTimeOffset.UtcNow;
@@ -33,10 +30,6 @@ public sealed class FakeTimeProvider : TimeProvider
         }
     }
 
-    /// <summary>
-    /// When set to true (default for fast retry loops), timers with small delay (<= 15s) trigger automatically upon creation.
-    /// When set to false, timers only trigger when Advance(TimeSpan) is explicitly called, enabling deterministic timeout testing.
-    /// </summary>
     public bool AutoTriggerDelays { get; set; } = true;
 
     public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)

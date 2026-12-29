@@ -46,4 +46,18 @@ public sealed class PagedQueryExtensionsTests : PagedQueryExtensionsTestsBase
         IDbTransaction? transaction = null,
         int? commandTimeout = null)
         => connection.QueryCursorPagedAsync(sql, cursorColumn, parameters, cursorSelector, param, transaction, commandTimeout);
+
+    protected override Task<ICursorPagedList<Customer>> ExecuteQueryCursorPagedTypedAsync<TCursor>(
+        IDbConnection connection,
+        string sql,
+        string cursorColumn,
+        CursorPaginationParameters parameters,
+        Func<Customer, TCursor> cursorSelector,
+        Func<string, TCursor> cursorParser,
+        Func<TCursor, string>? cursorFormatter = null,
+        DbType? cursorDbType = null,
+        object? param = null,
+        IDbTransaction? transaction = null,
+        int? commandTimeout = null)
+        => connection.QueryCursorPagedAsync(sql, cursorColumn, parameters, cursorSelector, cursorParser, cursorFormatter, cursorDbType, param, transaction, commandTimeout);
 }

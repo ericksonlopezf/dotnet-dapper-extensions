@@ -38,7 +38,7 @@ public sealed class BulkParametersTests
     }
 
     [Fact]
-    public void Build_ShouldExtractCorrectValues()
+    public void Build_MappedColumns_ExtractsExpectedParameterValues()
     {
         var parameters = BulkParameters.From(_products)
             .Add("Names", p => p.Name, NpgsqlDbType.Text)
@@ -85,7 +85,7 @@ public sealed class BulkParametersTests
     }
 
     [Fact]
-    public void Count_ShouldReflectNumberOfItems()
+    public void Count_ConstructedWithItems_ReflectsItemCount()
     {
         var bulk = BulkParameters.From(_products)
             .Add("Names", p => p.Name, NpgsqlDbType.Text);

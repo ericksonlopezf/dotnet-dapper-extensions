@@ -2,9 +2,6 @@
 
 namespace EricksonLopez.DapperExtensions.Showcase.Models;
 
-/// <summary>
-/// Model for demonstrating JSON column serialization / deserialization.
-/// </summary>
 public sealed class ProductMetadata
 {
     public string? Format { get; set; }

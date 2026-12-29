@@ -7,14 +7,16 @@ using Microsoft.Data.Sqlite;
 
 namespace EricksonLopez.DapperExtensions.Showcase.Infrastructure;
 
-/// <summary>
-/// Sets up and seeds an in-memory SQLite database connection for demonstration purposes.
-/// </summary>
 public static class ShowcaseDbContext
 {
+    public const string SharedInMemoryConnectionString = "Data Source=ShowcaseSharedDb;Mode=Memory;Cache=Shared";
+
+    public static SqliteConnection CreateClosedConnection()
+        => new(SharedInMemoryConnectionString);
+
     public static async Task<SqliteConnection> CreateOpenConnectionAsync()
     {
-        var connection = new SqliteConnection("Data Source=:memory:;Mode=Memory;Cache=Shared");
+        var connection = new SqliteConnection(SharedInMemoryConnectionString);
         await connection.OpenAsync().ConfigureAwait(false);
 
         const string initSchemaSql = """

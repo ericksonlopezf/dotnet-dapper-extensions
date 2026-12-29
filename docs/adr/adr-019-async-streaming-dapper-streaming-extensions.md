@@ -21,16 +21,16 @@ which is detrimental to high-throughput microservice workloads.
 1. Formally document DapperStreamingExtensions as a first-class public API in the
    EricksonLopez.DapperExtensions.Streaming namespace.
 
-2. Provide two overloads:
-   - StreamAsync<T>(IDbConnection, string sql, ...) -- raw SQL string + parameters.
-   - StreamAsync<T>(IDbConnection, SqlResult query, ...) -- compiled EricksonLopez.SqlBuilder.Abstractions.SqlResult.
+2. Provide four overloads covering raw SQL, compiled `SqlResult`, `CommandDefinition`, and explicit zero-reflection AOT mappers:
+   - `StreamAsync<T>(IDbConnection, string sql, ...)` -- raw SQL string + parameters.
+   - `StreamAsync<T>(IDbConnection, SqlResult query, ...)` -- compiled `EricksonLopez.SqlBuilder.Abstractions.SqlResult`.
+   - `StreamAsync<T>(IDbConnection, CommandDefinition command, CancellationToken)` -- pre-built Dapper `CommandDefinition`.
+   - `StreamAsync<T>(IDbConnection, string sql, Func<IDataReader, T> rowMapper, ...)` -- explicit zero-reflection Native AOT delegate.
 
-3. Native AOT Constraint: StreamAsync<T> uses Dapper's IDataReader.GetRowParser<T>() internally.
-   This is a reflection-based code path. Therefore:
-   - StreamAsync<T> is NOT fully Native AOT compatible.
-   - It may produce trimming warnings (IL2026, IL3050) in trimmed or AOT-published builds.
-   - For Native AOT environments, consumers must use MultiMapBuilder<T> with source-generated
-     ([SqlEntity]) or manually-implemented IDataReaderMapper<T> parsers instead.
+3. Native AOT & Connection Ownership Guarantees:
+   - When `T` is decorated with `[SqlEntity]` (via `EricksonLopez.DapperExtensions.SourceGenerators`) or implements `IDataReaderMapper<T>`, `StreamAsync<T>` automatically uses the zero-reflection `MultiMapParserCache<T>` fast path with zero `DynamicMethod` / reflection overhead.
+   - When `T` is an unannotated POJO and no explicit `rowMapper` is supplied, `StreamAsync<T>` falls back to Dapper's `IDataReader.GetRowParser<T>()` reflection path.
+   - If `StreamAsync<T>` opens a closed `IDbConnection`, it deterministically closes the connection in its `finally` block upon enumeration completion, `break`, exception, or cancellation (`INV-CONN-01`).
 
 4. The API is designed for scenarios where:
    - Result sets are large (10K+ rows).

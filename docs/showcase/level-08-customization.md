@@ -8,8 +8,15 @@ Implement custom extensions for domain value objects (`TypeHandler`), custom tra
 ## 2. Custom Value Object Type Handler (`Money`)
 
 ```csharp
+using System;
 using System.Data;
+using System.Globalization;
 using Dapper;
+
+// Registration
+SqlMapper.AddTypeHandler(MoneyTypeHandler.Default);
+
+var price = await connection.QuerySingleAsync<Money>("SELECT price FROM products WHERE id = 1;");
 
 public readonly record struct Money(decimal Amount, string Currency)
 {
@@ -32,11 +39,6 @@ public sealed class MoneyTypeHandler : SqlMapper.TypeHandler<Money>
         return new Money(amount, "USD");
     }
 }
-
-// Registration
-SqlMapper.AddTypeHandler(MoneyTypeHandler.Default);
-
-var price = await connection.QuerySingleAsync<Money>("SELECT price FROM products WHERE id = 1;");
 ```
 
 ---
@@ -45,7 +47,11 @@ var price = await connection.QuerySingleAsync<Money>("SELECT price FROM products
 Implement `ISqlTransientErrorDetector` to handle bespoke cluster errors or cloud managed database messages:
 
 ```csharp
+using System;
 using EricksonLopez.DapperExtensions.Resilience;
+
+// Construct resilience pipeline with the custom detector
+var customPipeline = SqlResilienceDefaults.Standard(new CustomClusterTransientErrorDetector());
 
 public sealed class CustomClusterTransientErrorDetector : ISqlTransientErrorDetector
 {
@@ -59,9 +65,6 @@ public sealed class CustomClusterTransientErrorDetector : ISqlTransientErrorDete
             || message.Contains("cluster topology changing", StringComparison.OrdinalIgnoreCase);
     }
 }
-
-// Construct Polly pipeline with the custom detector
-var customPipeline = SqlResilienceDefaults.Standard(new CustomClusterTransientErrorDetector());
 ```
 
 ---

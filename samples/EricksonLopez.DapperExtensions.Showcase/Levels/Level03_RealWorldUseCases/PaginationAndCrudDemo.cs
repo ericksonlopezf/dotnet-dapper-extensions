@@ -1,25 +1,29 @@
 // Copyright © Erickson Lopez. MIT License.
 using System;
+using System.Data;
 using System.Globalization;
 using System.Threading.Tasks;
 using Dapper;
 using EricksonLopez.DapperExtensions.Showcase.Infrastructure;
 using EricksonLopez.DapperExtensions.Showcase.Models;
 using EricksonLopez.DapperExtensions.Sqlite.Pagination;
+using EricksonLopez.DapperExtensions.TypeHandlers;
 using EricksonLopez.Pagination;
 using EricksonLopez.Pagination.Abstractions;
 
 namespace EricksonLopez.DapperExtensions.Showcase.Levels.Level03_RealWorldUseCases;
 
-/// <summary>
-/// Level 3 — Real-World Use Cases: Robust CRUD, Traditional Offset Pagination, and Keyset/Cursor Pagination.
-/// </summary>
-public static class PaginationAndCrudDemo
+public sealed class PaginationAndCrudDemo : ILevel
 {
+    public int LevelNumber => 3;
+    public string Title => "Real-World Use Cases & Pagination";
+    Task ILevel.RunAsync() => RunAsync();
+
     public static async Task RunAsync()
     {
         ConsoleHelper.PrintHeader(3, "Real-World Use Cases", "CRUD operations, Offset pagination with metadata, and Keyset/Cursor pagination");
 
+        DapperTypeHandlerRegistrar.RegisterStandardHandlers();
         using var connection = await ShowcaseDbContext.CreateOpenConnectionAsync().ConfigureAwait(false);
         await ShowcaseDbContext.SeedSampleDataAsync(connection).ConfigureAwait(false);
 
@@ -59,7 +63,7 @@ public static class PaginationAndCrudDemo
 
         ConsoleHelper.PrintSuccess($"Multi-query pagination executed in 1 network round-trip. Total: {multiPagedList.TotalCount} rows.");
 
-        ConsoleHelper.PrintStep("3. Keyset / Cursor-Based Pagination");
+        ConsoleHelper.PrintStep("3. Keyset / Cursor-Based Pagination (String Cursor)");
         var cursorParams = new CursorPaginationParameters
         {
             First = 3
@@ -77,24 +81,26 @@ public static class PaginationAndCrudDemo
         ConsoleHelper.PrintInfo("Has Next Page?", cursorPagedList.HasNextPage);
         ConsoleHelper.PrintInfo("Has Previous Page?", cursorPagedList.HasPreviousPage);
 
-        // Forward navigation using 'After'
         if (cursorPagedList.HasNextPage && cursorPagedList.EndCursor != null)
         {
-            ConsoleHelper.PrintStep("4. Forward Navigation Using 'After' Cursor");
+            ConsoleHelper.PrintStep("4. Strongly-Typed Keyset Cursor Navigation (QueryCursorPagedAsync<T, long>)");
             var nextCursorParams = new CursorPaginationParameters
             {
                 First = 3,
                 After = cursorPagedList.EndCursor
             };
 
-            var nextPageList = await connection.QueryCursorPagedAsync<Product>(
+            var typedNextPage = await connection.QueryCursorPagedAsync<Product, long>(
                 sql: "SELECT id, sku, name, price, stock_quantity AS StockQuantity FROM products",
                 cursorColumn: "id",
                 parameters: nextCursorParams,
-                cursorSelector: p => p.Id.ToString(CultureInfo.InvariantCulture)).ConfigureAwait(false);
+                cursorSelector: p => p.Id,
+                cursorParser: raw => long.Parse(raw, CultureInfo.InvariantCulture),
+                cursorFormatter: id => id.ToString(CultureInfo.InvariantCulture),
+                cursorDbType: DbType.Int64).ConfigureAwait(false);
 
-            ConsoleHelper.PrintInfo("Page 2 - Item Count", nextPageList.Count);
-            foreach (var item in nextPageList)
+            ConsoleHelper.PrintInfo("Typed Cursor Page 2 - Item Count", typedNextPage.Count);
+            foreach (var item in typedNextPage)
             {
                 ConsoleHelper.PrintInfo($"Item [ID {item.Id}]", item.Name);
             }

@@ -1,4 +1,4 @@
-﻿# Copyright © Erickson Lopez. MIT License.
+# Copyright (c) Erickson Lopez. MIT License.
 # Unit tests for verify-benchmark-gate.ps1
 
 $scriptPath = Join-Path $PSScriptRoot "verify-benchmark-gate.ps1"
@@ -13,9 +13,13 @@ $baselineDir = Join-Path $testTempDir "baseline"
 $baselineFile = Join-Path $baselineDir "baseline.json"
 
 function Run-Gate($repDir, $baseFile, [double]$threshold = 5.0) {
+    $psExe = (Get-Process -Id $PID).Path
+    if ([string]::IsNullOrWhiteSpace($psExe)) {
+        $psExe = if (Get-Command pwsh -ErrorAction SilentlyContinue) { "pwsh" } else { "powershell.exe" }
+    }
     $pinfo = New-Object System.Diagnostics.ProcessStartInfo
-    $pinfo.FileName = "powershell.exe"
-    $pinfo.Arguments = "-ExecutionPolicy Bypass -File `"$scriptPath`" -ReportDir `"$repDir`" -BaselinePath `"$baseFile`" -MaxLatencyRegressionPercent $threshold"
+    $pinfo.FileName = $psExe
+    $pinfo.Arguments = "-NoProfile -ExecutionPolicy Bypass -File `"$scriptPath`" -ReportDir `"$repDir`" -BaselinePath `"$baseFile`" -MaxLatencyRegressionPercent $threshold"
     $pinfo.RedirectStandardOutput = $true
     $pinfo.RedirectStandardError = $true
     $pinfo.UseShellExecute = $false
@@ -23,8 +27,9 @@ function Run-Gate($repDir, $baseFile, [double]$threshold = 5.0) {
     $p = New-Object System.Diagnostics.Process
     $p.StartInfo = $pinfo
     $p.Start() | Out-Null
+    $stderrTask = $p.StandardError.ReadToEndAsync()
     $stdout = $p.StandardOutput.ReadToEnd()
-    $stderr = $p.StandardError.ReadToEnd()
+    $stderr = $stderrTask.GetAwaiter().GetResult()
     $p.WaitForExit()
     return [PSCustomObject]@{
         ExitCode = $p.ExitCode
@@ -36,19 +41,19 @@ function Run-Gate($repDir, $baseFile, [double]$threshold = 5.0) {
 Write-Host "Running tests for verify-benchmark-gate.ps1...`n" -ForegroundColor Cyan
 
 # Test 1: No reports found (should exit 0 with warning)
-{
+& {
     $emptyDir = Join-Path $testTempDir "empty"
     New-Item -ItemType Directory -Path $emptyDir -Force | Out-Null
     $res = Run-Gate $emptyDir $baselineFile
     if ($res.ExitCode -eq 0 -and $res.Stdout -match "No BenchmarkDotNet JSON reports") {
-        Write-Host "✅ Test 1 Passed: Missing reports directory exits 0 with warning." -ForegroundColor Green
+        Write-Host "[OK] Test 1 Passed: Missing reports directory exits 0 with warning." -ForegroundColor Green
     } else {
-        Write-Error "❌ Test 1 Failed: Expected exit 0 with warning, got exit $($res.ExitCode)"
+        Write-Error "[FAIL] Test 1 Failed: Expected exit 0 with warning, got exit $($res.ExitCode)"
     }
 }
 
 # Test 2: Clean 0B and within baseline
-{
+& {
     $baselineData = @{
         Benchmarks = @{
             "Bind_Success_TState" = @{ MeanNs = 10.0; AllocatedBytes = 0 }
@@ -82,14 +87,14 @@ Write-Host "Running tests for verify-benchmark-gate.ps1...`n" -ForegroundColor C
 
     $res = Run-Gate $reportsDir $baselineFile
     if ($res.ExitCode -eq 0 -and $res.Stdout -match "BENCHMARK GATE PASSED") {
-        Write-Host "✅ Test 2 Passed: Clean 0B and valid latency passes gate." -ForegroundColor Green
+        Write-Host "[OK] Test 2 Passed: Clean 0B and valid latency passes gate." -ForegroundColor Green
     } else {
-        Write-Error "❌ Test 2 Failed: Expected pass, got exit $($res.ExitCode). Stdout: $($res.Stdout)"
+        Write-Error "[FAIL] Test 2 Failed: Expected pass, got exit $($res.ExitCode). Stdout: $($res.Stdout)"
     }
 }
 
 # Test 3: Zero-Allocation violation (AllocatedBytes > 0 on hot path)
-{
+& {
     $badAllocReport = @{
         Title = "BadAllocReport"
         Benchmarks = @(
@@ -104,14 +109,14 @@ Write-Host "Running tests for verify-benchmark-gate.ps1...`n" -ForegroundColor C
 
     $res = Run-Gate $reportsDir $baselineFile
     if ($res.ExitCode -eq 1 -and $res.Stdout -match "Zero-allocation invariant VIOLATED") {
-        Write-Host "✅ Test 3 Passed: Hot-path allocation (> 0 B) triggers gate failure." -ForegroundColor Green
+        Write-Host "[OK] Test 3 Passed: Hot-path allocation (> 0 B) triggers gate failure." -ForegroundColor Green
     } else {
-        Write-Error "❌ Test 3 Failed: Expected failure on allocation > 0, got exit $($res.ExitCode)"
+        Write-Error "[FAIL] Test 3 Failed: Expected failure on allocation > 0, got exit $($res.ExitCode)"
     }
 }
 
 # Test 4: Latency regression violation (> 5% slower than baseline)
-{
+& {
     $badLatencyReport = @{
         Title = "BadLatencyReport"
         Benchmarks = @(
@@ -126,14 +131,14 @@ Write-Host "Running tests for verify-benchmark-gate.ps1...`n" -ForegroundColor C
 
     $res = Run-Gate $reportsDir $baselineFile -threshold 5.0
     if ($res.ExitCode -eq 1 -and $res.Stdout -match "Latency regressed") {
-        Write-Host "✅ Test 4 Passed: Latency regression (+15% > +5%) triggers gate failure." -ForegroundColor Green
+        Write-Host "[OK] Test 4 Passed: Latency regression (+15% > +5%) triggers gate failure." -ForegroundColor Green
     } else {
-        Write-Error "❌ Test 4 Failed: Expected failure on latency regression, got exit $($res.ExitCode)"
+        Write-Error "[FAIL] Test 4 Failed: Expected failure on latency regression, got exit $($res.ExitCode)"
     }
 }
 
 # Test 5: Domain-specific / baseline-declared ZeroAlloc method violation (non-Result method)
-{
+& {
     $domainBaseline = @{
         Benchmarks = @{
             "CustomCrypto_Hash" = @{ MeanNs = 100.0; AllocatedBytes = 0; ZeroAlloc = $true }
@@ -155,9 +160,61 @@ Write-Host "Running tests for verify-benchmark-gate.ps1...`n" -ForegroundColor C
 
     $res = Run-Gate $reportsDir $baselineFile
     if ($res.ExitCode -eq 1 -and $res.Stdout -match "Zero-allocation invariant VIOLATED: Method 'CustomCrypto_Hash'") {
-        Write-Host "✅ Test 5 Passed: Baseline-declared zero-alloc method triggers failure when allocating > 0 B." -ForegroundColor Green
+        Write-Host "[OK] Test 5 Passed: Baseline-declared zero-alloc method triggers failure when allocating > 0 B." -ForegroundColor Green
     } else {
-        Write-Error "❌ Test 5 Failed: Expected failure for CustomCrypto_Hash, got exit $($res.ExitCode)"
+        Write-Error "[FAIL] Test 5 Failed: Expected failure for CustomCrypto_Hash, got exit $($res.ExitCode)"
+    }
+}
+
+# Test 6: Invalid / null Mean latency triggers gate failure (MED-02)
+& {
+    $nullMeanReport = @{
+        Title = "NullMeanReport"
+        Benchmarks = @(
+            @{
+                Method = "CustomCrypto_Hash"
+                Statistics = $null
+                Memory = @{ BytesAllocatedPerOperation = 0 }
+            }
+        )
+    } | ConvertTo-Json -Depth 5
+    Set-Content -Path (Join-Path $reportsDir "BenchmarkRun-clean-report.json") -Value $nullMeanReport -Encoding utf8
+
+    $res = Run-Gate $reportsDir $baselineFile
+    if ($res.ExitCode -eq 1 -and $res.Stdout -match "Benchmark measurement invalid") {
+        Write-Host "[OK] Test 6 Passed: Null/NaN benchmark measurement triggers gate failure." -ForegroundColor Green
+    } else {
+        Write-Error "[FAIL] Test 6 Failed: Expected failure on null Mean, got exit $($res.ExitCode)"
+    }
+}
+
+# Test 7: Missing baseline benchmark from report triggers gate failure (MED-02)
+& {
+    $missingBenchBaseline = @{
+        Benchmarks = @{
+            "CustomCrypto_Hash" = @{ MeanNs = 100.0; AllocatedBytes = 0; ZeroAlloc = $false }
+            "ExpectedSecondMethod" = @{ MeanNs = 50.0; AllocatedBytes = 0; ZeroAlloc = $false }
+        }
+    } | ConvertTo-Json -Depth 5
+    Set-Content -Path $baselineFile -Value $missingBenchBaseline -Encoding utf8
+
+    $partialReport = @{
+        Title = "PartialReport"
+        Benchmarks = @(
+            @{
+                Method = "CustomCrypto_Hash"
+                Statistics = @{ Mean = 100.0 }
+                Memory = @{ BytesAllocatedPerOperation = 0 }
+            }
+        )
+    } | ConvertTo-Json -Depth 5
+    Set-Content -Path (Join-Path $reportsDir "BenchmarkRun-clean-report.json") -Value $partialReport -Encoding utf8
+
+    $res = Run-Gate $reportsDir $baselineFile
+    if ($res.ExitCode -eq 1 -and $res.Stdout -match "Baseline benchmark missing from results: 'ExpectedSecondMethod'") {
+        Write-Host "[OK] Test 7 Passed: Missing baseline benchmark triggers gate failure." -ForegroundColor Green
+    } else {
+        Write-Error "[FAIL] Test 7 Failed: Expected failure on missing baseline benchmark, got exit $($res.ExitCode)"
     }
 }
 

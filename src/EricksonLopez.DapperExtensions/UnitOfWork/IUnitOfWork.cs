@@ -11,7 +11,7 @@ namespace EricksonLopez.DapperExtensions.UnitOfWork;
 /// </summary>
 /// <remarks>
 /// <para>
-/// <strong>Architectural Role &amp; Clean Architecture Boundary:</strong>
+/// <c>Architectural Role &amp; Clean Architecture Boundary:</c>
 /// <c>IUnitOfWork</c> represents the application/domain boundary contract expressing that a set of operations belongs
 /// to a single logical unit of work. Infrastructure-level transactional coordination (such as ambient <c>AsyncLocal</c>
 /// propagation, nested savepoints, enlistment hooks, and monadic auto-rollback) is managed by
@@ -38,7 +38,7 @@ public interface IUnitOfWork : IAsyncDisposable
     /// </summary>
     /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
     /// <returns>A task representing the asynchronous operation.</returns>
-    /// <exception cref="ObjectDisposedException">The unit of work has already been disposed</exception>
+    /// <exception cref="ObjectDisposedException">The unit of work has already been disposed.</exception>
     Task CommitAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -46,7 +46,7 @@ public interface IUnitOfWork : IAsyncDisposable
     /// </summary>
     /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
     /// <returns>A task representing the asynchronous operation.</returns>
-    /// <exception cref="ObjectDisposedException">The unit of work has already been disposed</exception>
+    /// <exception cref="ObjectDisposedException">The unit of work has already been disposed.</exception>
     Task RollbackAsync(CancellationToken cancellationToken = default);
 
     /// <summary>
@@ -68,8 +68,8 @@ public interface IUnitOfWork : IAsyncDisposable
     /// <c>Microsoft.Data.Sqlite</c>) or a test double that derives from <see cref="System.Data.Common.DbTransaction"/>.
     /// </para>
     /// </remarks>
-    /// <exception cref="ArgumentException"><paramref name="name"/> is null, empty, or whitespace</exception>
-    /// <exception cref="NotSupportedException">The underlying transaction does not inherit from <see cref="System.Data.Common.DbTransaction"/> and therefore does not support savepoints</exception>
-    /// <exception cref="ObjectDisposedException">The unit of work has already been disposed</exception>
+    /// <exception cref="ArgumentException"><paramref name="name"/> is null, empty, or whitespace.</exception>
+    /// <exception cref="NotSupportedException">The underlying transaction does not inherit from <see cref="System.Data.Common.DbTransaction"/> and therefore does not support savepoints.</exception>
+    /// <exception cref="ObjectDisposedException">The unit of work has already been disposed.</exception>
     Task<ISavepoint> CreateSavepointAsync(string name, CancellationToken cancellationToken = default);
 }

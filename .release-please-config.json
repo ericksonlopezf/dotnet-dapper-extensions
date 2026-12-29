@@ -28,6 +28,7 @@
       "release-type": "simple",
       "package-name": "EricksonLopez.DapperExtensions",
       "skip-changelog": true,
+      "release-as": "3.0.0",
       "component": "core"
     }
   },

@@ -10,7 +10,7 @@ Comprehensive documentation of the build automation, continuous integration, con
 flowchart TD
     subgraph DeveloperWorkflow ["Developer Workflow"]
         Dev["Developer Commit"] --> Branch{"Branch Target"}
-        Branch -->|Push / PR| DevBranch["develop / feature/*"]
+        Branch -->|"Push / PR"| DevBranch["develop / feature/*"]
         Branch -->|Merge| MainBranch["main"]
     end
 
@@ -26,7 +26,7 @@ flowchart TD
     end
 
     subgraph MutationTestingGate ["Mutation Testing Gate (mutation-testing.yml)"]
-        Cron["Weekly Cron / Dispatch"] --> Matrix["Matrix: 11 Packages"]
+        Cron["Weekly Cron / Dispatch"] --> Matrix["Matrix: 12 Packages"]
         Matrix --> Stryker["Stryker.NET (Threshold: Break >= 95%)"]
         Stryker --> Record["record-stryker-result.js"]
         Record --> SummaryGate["Consolidated Quality Gate"]
@@ -39,8 +39,8 @@ flowchart TD
         ReleasePR -->|Merged| ReleaseTag["Tag: vX.Y.Z + GitHub Release"]
         ReleaseTag --> TriggerPublish["Trigger publish.yml via Dispatch"]
         
-        TriggerPublish --> VerifyGate["verify-mutation-gate.js<br/>(Freshness <= 7d, Zero src/ drift, Score >= 95%)"]
-        VerifyGate --> Pack["dotnet pack (11 Packages)"]
+        TriggerPublish --> VerifyGate["verify-mutation-gate.js (Freshness <= 7d, Zero src/ drift, Score >= 95%)"]
+        VerifyGate --> Pack["dotnet pack (12 Packages)"]
         Pack --> Attest["actions/attest-build-provenance (Sigstore OIDC)"]
         Attest --> NuGetLogin["NuGet/login@v1 (OIDC Trusted Publishing)"]
         NuGetLogin --> Push["dotnet nuget push --skip-duplicate"]
@@ -59,11 +59,11 @@ flowchart TD
 | **NativeAOT Smoke Test** | `aot-smoke-test.yml` | `push`/`PR`, `workflow_call`, `workflow_dispatch` | Publish & execute NativeAOT binary (`PublishAot=true`) |
 | **Publish NuGet** | `publish.yml` | `push v*.*.*` tag, `workflow_dispatch` | Pack + Sigstore Attest + OIDC login + publish to NuGet.org |
 | **Release Please** | `release-please.yml` | `push` (`main`) | Conventional Commits versioning, release PRs, dispatches publish |
-| **Mutation Testing** | `mutation-testing.yml` | Schedule Mon 04:00 UTC, `workflow_dispatch` | 11-package Stryker mutation matrix & consolidated quality gate |
+| **Mutation Testing** | `mutation-testing.yml` | Schedule Mon 04:00 UTC, `workflow_dispatch` | 12-package Stryker mutation matrix & consolidated quality gate |
 | **Benchmark Regression Gate** | `benchmark-regression-gate.yml` | `pull_request`, `workflow_dispatch` | Evaluates PR BenchmarkDotNet performance vs baseline (5% threshold) |
 | **On-Demand Benchmarks** | `benchmarks.yml` | `workflow_call`, `workflow_dispatch` | Runs BenchmarkDotNet suite against containerized PostgreSQL |
-| **Weekly Deep Benchmarks** | `weekly-benchmarks.yml` | Schedule Sun 02:00 UTC, `workflow_dispatch` | Cross-TFM (.NET 8/9/10) benchmark run committing baseline to `main` |
-| **Repository Compliance** | `repo-compliance.yml` | `push`/`PR` (`main`), `workflow_dispatch` | Architecture, licensing, and compliance invariants verification |
+| **Weekly Deep Benchmarks** | `weekly-benchmarks.yml` | Schedule Sun 02:00 UTC, `workflow_dispatch` | Deep .NET 10 LTS benchmark run committing baseline to `main` |
+| **Repository Compliance** | `repo-compliance.yml` | `push`/`PR` (`main`, `develop`), `workflow_dispatch` | Architecture, licensing, and compliance invariants verification |
 
 ---
 
@@ -118,8 +118,9 @@ flowchart TD
 ### 4. `mutation-testing.yml` — Stryker.NET Mutation Testing Matrix
 - **File:** `.github/workflows/mutation-testing.yml`
 - **Triggers:** Weekly cron schedule (`0 4 * * 1` — Mondays at 04:00 UTC) and `workflow_dispatch` (choice: `Basic`, `Standard`, `Advanced`).
-- **Matrix Strategy:** Executes parallel Stryker runs across all 11 packages:
+- **Matrix Strategy:** Executes parallel Stryker runs across all 12 packages:
   - `Core` (`stryker-config.json`)
+  - `Analyzers` (`stryker-analyzers-config.json`)
   - `DependencyInjection` (`stryker-dependencyinjection-config.json`)
   - `HealthChecks` (`stryker-healthchecks-config.json`)
   - `MariaDb` (`stryker-mariadb-config.json`)
@@ -156,7 +157,7 @@ flowchart TD
   - Enforces mutation score $\ge 95\%$ break threshold.
 - **Publish Flow:**
   1. Executes full test suite with coverage upload.
-  2. Packs all 11 packages with resolved SemVer (`-p:VersionPrefix=$VERSION`).
+  2. Packs all 12 packages with resolved SemVer (`-p:VersionPrefix=$VERSION`).
   3. Generates **Sigstore Build Provenance Attestation** via `actions/attest-build-provenance@v2`.
   4. Authenticates to NuGet.org via short-lived OIDC (`NuGet/login@v1`).
   5. Pushes `.nupkg` packages to NuGet.org with `--skip-duplicate`.
@@ -201,7 +202,7 @@ flowchart TD
 - **Triggers:** Scheduled cron (`0 2 * * 0` — Sundays at 02:00 UTC) and `workflow_dispatch`.
 - **Services:** Containerized PostgreSQL 16 on port 5432.
 - **Execution:**
-  1. Runs deep BenchmarkDotNet review across all supported runtimes (`net8.0`, `net9.0`, `net10.0`).
+  1. Runs deep BenchmarkDotNet review on the `.NET 10.0` (`net10.0`) runtime.
   2. Syncs generated Markdown and JSON results into `benchmarks/results/`.
   3. Commits updated benchmark baseline directly to `main` (`[skip ci]`).
 
@@ -209,7 +210,7 @@ flowchart TD
 
 ### 10. `repo-compliance.yml` — Repository Architecture & Rule Compliance
 - **File:** `.github/workflows/repo-compliance.yml`
-- **Triggers:** `push` and `pull_request` on `main`, `workflow_dispatch`.
+- **Triggers:** `push` and `pull_request` on `main` and `develop`, `workflow_dispatch`.
 - **Execution:**
   1. Runs `scripts/verify-compliance.ps1` to verify architecture boundaries, licensing headers, and code standards.
   2. Compiles with `TreatWarningsAsErrors=true` on .NET 10.0.

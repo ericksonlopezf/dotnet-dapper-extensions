@@ -83,7 +83,7 @@ public sealed class JsonTypeHandlerTests
     private sealed record RegisteredItem(string Tag, int Version);
 
     [Fact]
-    public void RegisterJsonHandler_RegistersHandlerInSqlMapper()
+    public void RegisterJsonHandler_ValidType_RegistersHandlerInSqlMapper()
     {
         OracleTypeHandlerRegistrar.RegisterJsonHandler<RegisteredItem>();
         using var connection = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=:memory:");
@@ -93,5 +93,42 @@ public sealed class JsonTypeHandlerTests
         parameters.Add("item", item);
         var json = connection.ExecuteScalar<string>("SELECT @item", parameters);
         json.Should().Contain("\"tag\":\"active\"");
+    }
+
+    [Fact]
+    public void JsonTypeHandler_NullGuardsClobThresholdMemoryCharArrayAndObject_WorkAsContracted()
+    {
+        var actNullInfo = () => new JsonTypeHandler<Metadata>(null!);
+        actNullInfo.Should().Throw<ArgumentNullException>().WithParameterName("jsonTypeInfo");
+
+        var actRegNull = () => OracleTypeHandlerRegistrar.RegisterJsonHandler<Metadata>(null!);
+        actRegNull.Should().Throw<ArgumentNullException>().WithParameterName("jsonTypeInfo");
+
+        var actNullParam = () => _handler.SetValue(null!, new Metadata("a", 1));
+        actNullParam.Should().Throw<ArgumentNullException>().WithParameterName("parameter");
+
+        // Oracle 2000-char Clob boundary vs DbType.String
+        var boundaryLen = 2000 - "{\"tag\":\"\",\"version\":1,\"isActive\":false}".Length;
+        var oracleParamExact = new global::Oracle.ManagedDataAccess.Client.OracleParameter();
+        _handler.SetValue(oracleParamExact, new Metadata(new string('x', boundaryLen), 1));
+        oracleParamExact.DbType.Should().Be(DbType.String);
+
+        var oracleParamOver = new global::Oracle.ManagedDataAccess.Client.OracleParameter();
+        _handler.SetValue(oracleParamOver, new Metadata(new string('x', boundaryLen + 1), 1));
+        oracleParamOver.OracleDbType.Should().Be(global::Oracle.ManagedDataAccess.Client.OracleDbType.Clob);
+
+        _handler.Parse(Array.Empty<byte>()).Should().BeNull();
+        _handler.Parse(ReadOnlyMemory<byte>.Empty).Should().BeNull();
+        _handler.Parse("   ".ToCharArray()).Should().BeNull();
+        _handler.Parse("   ").Should().BeNull();
+        _handler.Parse(new Metadata("direct", 4)).Should().Be(new Metadata("direct", 4));
+
+        var validBytes = System.Text.Encoding.UTF8.GetBytes("{\"tag\":\"mem\",\"version\":5}");
+        _handler.Parse(validBytes).Should().Be(new Metadata("mem", 5));
+        _handler.Parse(new ReadOnlyMemory<byte>(validBytes)).Should().Be(new Metadata("mem", 5));
+        _handler.Parse("{\"tag\":\"chars\",\"version\":6}".ToCharArray()).Should().Be(new Metadata("chars", 6));
+
+        var objHandler = new JsonTypeHandler<object>();
+        objHandler.Parse("{\"k\":1}").Should().NotBeNull();
     }
 }

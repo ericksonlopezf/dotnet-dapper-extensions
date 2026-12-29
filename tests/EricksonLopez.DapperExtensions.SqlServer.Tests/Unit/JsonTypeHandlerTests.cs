@@ -70,7 +70,7 @@ public sealed class JsonTypeHandlerTests
     private sealed record RegisteredItem(string Role, int Level);
 
     [Fact]
-    public void RegisterJsonHandler_RegistersHandlerInSqlMapperWithoutException()
+    public void RegisterJsonHandler_ValidType_RegistersHandlerWithoutException()
     {
         SqlServerTypeHandlerRegistrar.RegisterJsonHandler<RegisteredItem>();
         using var connection = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=:memory:");
@@ -80,5 +80,26 @@ public sealed class JsonTypeHandlerTests
         parameters.Add("item", item);
         var json = connection.ExecuteScalar<string>("SELECT @item", parameters);
         json.Should().Contain("\"role\":\"Admin\"");
+    }
+
+    [Fact]
+    public void JsonTypeHandler_NullGuardsEmptyByteAndReadOnlyMemoryAndCharArray_WorkAsContracted()
+    {
+        var actNullInfo = () => new JsonTypeHandler<Metadata>(null!);
+        actNullInfo.Should().Throw<ArgumentNullException>().WithParameterName("jsonTypeInfo");
+
+        var actRegNull = () => SqlServerTypeHandlerRegistrar.RegisterJsonHandler<Metadata>(null!);
+        actRegNull.Should().Throw<ArgumentNullException>().WithParameterName("jsonTypeInfo");
+
+        var handler = new JsonTypeHandler<Metadata>();
+        handler.Parse(Array.Empty<byte>()).Should().BeNull();
+        handler.Parse(ReadOnlyMemory<byte>.Empty).Should().BeNull();
+        handler.Parse("   ".ToCharArray()).Should().BeNull();
+        handler.Parse("   ").Should().BeNull();
+        handler.Parse(new Metadata("Direct", 9)).Should().Be(new Metadata("Direct", 9));
+
+        var validBytes = System.Text.Encoding.UTF8.GetBytes("{\"role\":\"Mem\",\"level\":7}");
+        handler.Parse(new ReadOnlyMemory<byte>(validBytes)).Should().Be(new Metadata("Mem", 7));
+        handler.Parse("{\"role\":\"Chars\",\"level\":8}".ToCharArray()).Should().Be(new Metadata("Chars", 8));
     }
 }

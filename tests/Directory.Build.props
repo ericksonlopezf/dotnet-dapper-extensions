@@ -4,7 +4,7 @@
 
   <PropertyGroup>
     <IsPackable>false</IsPackable>
-    <NoWarn>$(NoWarn);CA2201;CA1001;CA2012;CS8002;CA1010;CA1816;CA1034;CA1711</NoWarn>
+    <NoWarn>$(NoWarn);CA2201;CA1001;CA2012;CS8002;CA1010;CA1816;CA1034;CA1711;IDE1006;CA1707</NoWarn>
     <EnableTrimAnalyzer>false</EnableTrimAnalyzer>
     <RunSettingsFilePath Condition="Exists('$(MSBuildThisFileDirectory)../.runsettings')">$(MSBuildThisFileDirectory)../.runsettings</RunSettingsFilePath>
   </PropertyGroup>

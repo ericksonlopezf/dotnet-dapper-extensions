@@ -8,20 +8,23 @@ using EricksonLopez.DapperExtensions.Resilience;
 using EricksonLopez.DapperExtensions.Showcase.Infrastructure;
 using EricksonLopez.DapperExtensions.Showcase.Models;
 using EricksonLopez.DapperExtensions.UnitOfWork;
+using Microsoft.Data.Sqlite;
 
 namespace EricksonLopez.DapperExtensions.Showcase.Levels.Level10_EnterpriseArchitecture;
 
-/// <summary>
-/// Level 10 — Enterprise Architecture: Transactional Outbox Pattern, Repositories with UoW, and Sagas with Savepoints.
-/// </summary>
-public static class EnterprisePatternsDemo
+public sealed class EnterprisePatternsDemo : ILevel
 {
+    public int LevelNumber => 10;
+    public string Title => "Enterprise Architecture (Outbox & Sagas)";
+    Task ILevel.RunAsync() => RunAsync();
+
     public static async Task RunAsync()
     {
         ConsoleHelper.PrintHeader(10, "Enterprise Architecture", "Transactional Outbox Pattern, Unit of Work Repositories, and Sagas with Savepoints");
 
         using var connection = await ShowcaseDbContext.CreateOpenConnectionAsync().ConfigureAwait(false);
         await ShowcaseDbContext.SeedSampleDataAsync(connection).ConfigureAwait(false);
+        await connection.ExecuteAsync("DELETE FROM orders WHERE order_number = 'ORD-ENT-999';").ConfigureAwait(false);
 
         var pipeline = SqlResilienceDefaults.ForSqlite();
         var orderRepo = new DapperOrderRepository();
@@ -38,10 +41,11 @@ public static class EnterprisePatternsDemo
             OrderDate = new DateOnly(2026, 8, 26)
         };
 
-        // Wrap entire transactional scope in resilience pipeline
+        // Wrap entire transactional scope in resilience pipeline (acquiring a fresh connection per attempt per ADR-016)
         await pipeline.ExecuteAsync(async ct =>
         {
-            await using var uow = await connection.BeginUnitOfWorkAsync(IsolationLevel.ReadCommitted, ct).ConfigureAwait(false);
+            await using var attemptConn = ShowcaseDbContext.CreateClosedConnection();
+            await using var uow = await attemptConn.BeginUnitOfWorkAsync(IsolationLevel.ReadCommitted, ct).ConfigureAwait(false);
 
             // 1. Domain Mutation
             await orderRepo.CreateOrderAsync(newOrder, uow, ct).ConfigureAwait(false);
@@ -61,13 +65,42 @@ public static class EnterprisePatternsDemo
                 CreatedAt = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture)
             };
 
-            await connection.ExecuteAsync(new CommandDefinition(
+            await attemptConn.ExecuteAsync(new CommandDefinition(
                 outboxSql,
                 outboxMessage,
                 transaction: uow.Transaction,
                 cancellationToken: ct)).ConfigureAwait(false);
 
             ConsoleHelper.PrintInfo("Outbox", "Event OrderPlacedDomainEvent enqueued atomically");
+
+            // 3. Saga Sub-Step with Savepoint Isolation & Automatic Retry (ADR-014)
+            int loyaltyAttempt = 0;
+            await uow.ExecuteInSavepointWithRetryAsync(
+                pipeline,
+                async (sagaUow, sagaCt) =>
+                {
+                    loyaltyAttempt++;
+                    if (loyaltyAttempt == 1)
+                    {
+                        throw new SqliteException("database is locked", 5);
+                    }
+
+                    await attemptConn.ExecuteAsync(new CommandDefinition(
+                        outboxSql,
+                        new
+                        {
+                            Id = Guid.NewGuid().ToString(),
+                            MessageType = "LoyaltyPointsAccruedEvent",
+                            Payload = "{\"customerId\":1,\"points\":25}",
+                            CreatedAt = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture)
+                        },
+                        transaction: sagaUow.Transaction,
+                        cancellationToken: sagaCt)).ConfigureAwait(false);
+                },
+                savepointName: "SP_LOYALTY_SAGA",
+                cancellationToken: ct).ConfigureAwait(false);
+
+            ConsoleHelper.PrintInfo("Saga Savepoint", $"LoyaltyPointsAccruedEvent succeeded on attempt {loyaltyAttempt} without aborting outer UoW");
 
             // Commit atomic unit of work
             await uow.CommitAsync(ct).ConfigureAwait(false);

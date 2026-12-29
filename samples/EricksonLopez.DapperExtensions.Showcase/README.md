@@ -9,7 +9,7 @@ The **official living reference implementation** and executable documentation fo
 The Showcase represents the **executable specification** of the library's public API. Every feature, overload, extension method, resilience pipeline, type handler, and bulk builder supported by the library is demonstrated with working, runnable code against an in-memory SQLite database and simulated dialect configurations.
 
 - **Zero Hypothetical APIs**: Every single class, method, and signature demonstrated exists in the production assemblies.
-- **Pedagogical Progression**: Concepts are introduced progressively from conceptual foundations (Level 00) to enterprise-grade transactional outbox and saga workflows (Level 10) and full API verification (Level 11).
+- **Pedagogical Progression**: Concepts are introduced progressively from conceptual foundations (Level 00) to multi-provider transactional and saga workflows (Level 10) and full API verification (Level 11).
 - **Executable & Self-Contained**: Can be executed via `dotnet run` without external infrastructure dependencies.
 
 ---
@@ -50,13 +50,13 @@ graph TD
 ## 🚀 Getting Started & Execution
 
 ### Prerequisites
-- [.NET 8.0 SDK](https://dotnet.microsoft.com/download/dotnet/8.0) or higher (.NET 9 / 10 supported)
+- [.NET 10.0 SDK](https://dotnet.microsoft.com/download/dotnet/10.0) (LTS)
 
 ### Run All Levels
-To run the complete interactive showcase through all 12 levels sequentially:
+To run all 12 levels sequentially in CI or non-interactive mode (pass `--all` or `-a`):
 
 ```bash
-dotnet run --project samples/EricksonLopez.DapperExtensions.Showcase/EricksonLopez.DapperExtensions.Showcase.csproj -f net8.0
+dotnet run --project samples/EricksonLopez.DapperExtensions.Showcase/EricksonLopez.DapperExtensions.Showcase.csproj -c Release -- --all
 ```
 
 ### Run a Specific Level
@@ -64,10 +64,10 @@ Use the `--level` (or `-l`) argument to execute a single level:
 
 ```bash
 # Run Level 6 (Resilience & Savepoint Retries)
-dotnet run --project samples/EricksonLopez.DapperExtensions.Showcase/EricksonLopez.DapperExtensions.Showcase.csproj -f net8.0 -- --level 6
+dotnet run --project samples/EricksonLopez.DapperExtensions.Showcase/EricksonLopez.DapperExtensions.Showcase.csproj -f net10.0 -- --level 6
 
 # Run Level 11 (Comprehensive API Verification)
-dotnet run --project samples/EricksonLopez.DapperExtensions.Showcase/EricksonLopez.DapperExtensions.Showcase.csproj -f net8.0 -- --level 11
+dotnet run --project samples/EricksonLopez.DapperExtensions.Showcase/EricksonLopez.DapperExtensions.Showcase.csproj -f net10.0 -- --level 11
 ```
 
 ---
@@ -87,7 +87,7 @@ dotnet run --project samples/EricksonLopez.DapperExtensions.Showcase/EricksonLop
 | **08** | **Customization** | Custom `ISqlTransientErrorDetector`, custom `MoneyTypeHandler`, custom AOT mappers. | [`CustomDetectorAndHandlerDemo.cs`](Levels/Level08_Customization/CustomDetectorAndHandlerDemo.cs) |
 | **09** | **Observability** | OpenTelemetry distributed tracing (`ActivitySource`), metrics (`Meter`, `Histogram`, `Counters`), database probes (`DapperHealthCheck`). | [`OpenTelemetryAndHealthChecksDemo.cs`](Levels/Level09_ObservabilityAndHealth/OpenTelemetryAndHealthChecksDemo.cs) |
 | **10** | **Enterprise Architecture** | Transactional Outbox pattern, domain repositories with `IUnitOfWork`, resilient sagas with savepoints. | [`EnterprisePatternsDemo.cs`](Levels/Level10_EnterpriseArchitecture/EnterprisePatternsDemo.cs) |
-| **11** | **API Coverage Verification** | Systematic execution of all 14 resilience factory methods, all 6 dialect JSON type handler registrars, standard handlers, and streaming. | [`Level11_ComprehensiveApiCoverageDemo.cs`](Levels/Level11_ComprehensiveApiCoverage/Level11_ComprehensiveApiCoverageDemo.cs) |
+| **11** | **API Coverage Verification** | Systematic execution of all 34 resilience factory methods, all 6 dialect AOT JSON type handler registrars, standard handlers, `MultiMapBuilder`, and streaming. | [`Level11_ComprehensiveApiCoverageDemo.cs`](Levels/Level11_ComprehensiveApiCoverage/Level11_ComprehensiveApiCoverageDemo.cs) |
 
 ---
 

@@ -2,6 +2,7 @@
 using System;
 using System.Diagnostics;
 using System.Diagnostics.Metrics;
+using System.Threading;
 
 namespace EricksonLopez.DapperExtensions.OpenTelemetry;
 
@@ -18,7 +19,7 @@ public static class DapperDiagnostics
     /// <summary>
     /// Defines the diagnostic instrumentation version.
     /// </summary>
-    public const string Version = "2.0.0";
+    public const string Version = "3.0.0";
 
     /// <summary>
     /// Gets the shared <see cref="System.Diagnostics.ActivitySource"/> instance for distributed tracing.
@@ -87,6 +88,17 @@ public static class DapperDiagnostics
     /// </summary>
     public const string TagDbRowsAffected = "db.rows_affected";
 
+    private static DapperOpenTelemetryOptions _options = new();
+
+    /// <summary>
+    /// Gets or sets the active configuration options for OpenTelemetry instrumentation.
+    /// </summary>
+    public static DapperOpenTelemetryOptions Options
+    {
+        get => Volatile.Read(ref _options);
+        set => Volatile.Write(ref _options, value is null ? new DapperOpenTelemetryOptions() : CloneOptions(value));
+    }
+
     /// <summary>
     /// Defines the OpenTelemetry semantic convention attribute name for the database server address.
     /// </summary>
@@ -96,4 +108,37 @@ public static class DapperDiagnostics
     /// Defines the OpenTelemetry semantic convention attribute name for the error classification type.
     /// </summary>
     public const string TagErrorType = "error.type";
+
+    /// <summary>
+    /// Records a resilience retry execution in <see cref="ResilienceRetriesCounter"/> when metrics are enabled.
+    /// </summary>
+    /// <param name="dbSystem">The optional database system identifier tag.</param>
+    /// <param name="retryCount">The number of retries to record. Defaults to 1.</param>
+    /// <exception cref="ArgumentOutOfRangeException"><paramref name="retryCount"/> is negative.</exception>
+    public static void RecordResilienceRetry(string? dbSystem = null, long retryCount = 1)
+    {
+        ArgumentOutOfRangeException.ThrowIfNegative(retryCount);
+
+        if (retryCount == 0 || !Options.EnableMetrics || !ResilienceRetriesCounter.Enabled)
+        {
+            return;
+        }
+
+        if (!string.IsNullOrWhiteSpace(dbSystem))
+        {
+            ResilienceRetriesCounter.Add(retryCount, new System.Collections.Generic.KeyValuePair<string, object?>(TagDbSystem, dbSystem));
+        }
+        else
+        {
+            ResilienceRetriesCounter.Add(retryCount);
+        }
+    }
+
+    private static DapperOpenTelemetryOptions CloneOptions(DapperOpenTelemetryOptions source)
+        => new()
+        {
+            CaptureSqlStatements = source.CaptureSqlStatements,
+            EnableMetrics = source.EnableMetrics,
+            MaxStatementLength = source.MaxStatementLength
+        };
 }

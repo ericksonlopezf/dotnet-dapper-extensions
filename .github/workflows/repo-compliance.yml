@@ -8,6 +8,13 @@ on:
     branches: [main, develop]
   workflow_dispatch:
 
+concurrency:
+  group: repo-compliance-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
 env:
   DOTNET_NOLOGO: true
   DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
@@ -23,13 +30,19 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: "10.0.x"
 
       - name: Run Architecture & Rules Compliance Script
         shell: pwsh
         run: ./scripts/verify-compliance.ps1
+
+      - name: Run Governance Gate Unit Tests
+        shell: pwsh
+        run: |
+          node ./scripts/verify-mutation-gate.test.js
+          ./scripts/verify-benchmark-gate.test.ps1
 
       - name: Restore dependencies
         run: dotnet restore EricksonLopez.DapperExtensions.slnx
@@ -41,7 +54,7 @@ jobs:
         run: dotnet format EricksonLopez.DapperExtensions.slnx --verify-no-changes --no-restore
 
       - name: Run Unit Tests
-        run: dotnet test EricksonLopez.DapperExtensions.slnx --no-build --configuration Release --verbosity normal --filter "FullyQualifiedName!~IntegrationTests"
+        run: dotnet test EricksonLopez.DapperExtensions.slnx --no-build --configuration Release --verbosity normal --filter "Category!=Integration"
 
       - name: Execute Interactive Architecture Showcase (Levels 00-11)
         run: dotnet run --project samples/EricksonLopez.DapperExtensions.Showcase/EricksonLopez.DapperExtensions.Showcase.csproj --no-build --configuration Release --framework net10.0

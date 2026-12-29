@@ -1,0 +1,5 @@
+<linker>
+  <assembly fullname="Microsoft.Data.Sqlite">
+    <type fullname="Microsoft.Data.Sqlite.SqliteException" preserve="properties" />
+  </assembly>
+</linker>

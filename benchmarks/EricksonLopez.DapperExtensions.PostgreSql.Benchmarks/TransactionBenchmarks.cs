@@ -1,17 +1,16 @@
 // Copyright © Erickson Lopez. MIT License.
 using System;
-using System.Threading;
 using System.Threading.Tasks;
 using BenchmarkDotNet.Attributes;
 using Dapper;
 using EricksonLopez.DapperExtensions.PostgreSql.Transactions;
+using EricksonLopez.DapperExtensions.UnitOfWork;
 using Npgsql;
 
 namespace EricksonLopez.DapperExtensions.PostgreSql.Benchmarks;
 
 [MemoryDiagnoser]
-[SimpleJob(warmupCount: 1, iterationCount: 3)]
-public sealed class TransactionBenchmarks : IDisposable
+public class TransactionBenchmarks : IDisposable
 {
     private NpgsqlConnection _connection = null!;
     private bool _disposed;
@@ -34,9 +33,18 @@ public sealed class TransactionBenchmarks : IDisposable
     }
 
     [IterationSetup]
-    public async Task CleanTable()
+    public void CleanTable()
+        => _connection.Execute("TRUNCATE TABLE bench_tx");
+
+    [Benchmark]
+    public async Task RawNpgsqlTransaction_Performance()
     {
-        await _connection.ExecuteAsync("TRUNCATE TABLE bench_tx");
+        await using var tx = await _connection.BeginTransactionAsync();
+        await _connection.ExecuteAsync(
+            "INSERT INTO bench_tx (id, val) VALUES (@Id, @Val)",
+            new { Id = Guid.NewGuid(), Val = 1 },
+            transaction: tx);
+        await tx.CommitAsync();
     }
 
     [Benchmark(Baseline = true)]
@@ -48,6 +56,18 @@ public sealed class TransactionBenchmarks : IDisposable
                 "INSERT INTO bench_tx (id, val) VALUES (@Id, @Val)",
                 new { Id = Guid.NewGuid(), Val = 1 },
                 transaction: tx);
+        });
+    }
+
+    [Benchmark]
+    public async Task WithUnitOfWorkAsync_Performance()
+    {
+        await _connection.WithUnitOfWorkAsync(async (uow, _) =>
+        {
+            await _connection.ExecuteAsync(
+                "INSERT INTO bench_tx (id, val) VALUES (@Id, @Val)",
+                new { Id = Guid.NewGuid(), Val = 1 },
+                transaction: uow.Transaction);
         });
     }
 

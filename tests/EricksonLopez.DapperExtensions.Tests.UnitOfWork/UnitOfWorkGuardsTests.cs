@@ -12,10 +12,6 @@ using UowImpl = EricksonLopez.DapperExtensions.UnitOfWork.UnitOfWork;
 
 namespace EricksonLopez.DapperExtensions.Tests.UnitOfWork;
 
-/// <summary>
-/// Fast, isolated unit tests validating guard clauses and contract preconditions for IUnitOfWork and UnitOfWorkExtensions.
-/// Does not spin up SQLite tables or databases.
-/// </summary>
 public sealed class UnitOfWorkGuardsTests
 {
     [Fact]

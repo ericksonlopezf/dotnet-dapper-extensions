@@ -1,6 +1,6 @@
 # Getting Started — EricksonLopez.DapperExtensions
 
-A complete guide to adopting **EricksonLopez.DapperExtensions** in modern .NET 8, .NET 9, and .NET 10 applications.
+A complete guide to adopting **EricksonLopez.DapperExtensions** in modern .NET 10 LTS applications.
 
 ---
 
@@ -26,14 +26,16 @@ graph LR
     Core["EricksonLopez.DapperExtensions (Core)"]
     DI["EricksonLopez.DapperExtensions.DependencyInjection"]
     SG["EricksonLopez.DapperExtensions.SourceGenerators"]
+    ANL["EricksonLopez.DapperExtensions.Analyzers"]
     HC["EricksonLopez.DapperExtensions.HealthChecks"]
     OTel["EricksonLopez.DapperExtensions.OpenTelemetry"]
-    Provider["Dialect Package<br/>(PostgreSql / SqlServer / MySql / MariaDb / Oracle / Sqlite)"]
+    Provider["Dialect Package (PostgreSql / SqlServer / MySql / MariaDb / Oracle / Sqlite)"]
 
     App["Your .NET App"] --> Core
     App -.-> DI
     App -.-> Provider
     App -.-> SG
+    App -.-> ANL
     App -.-> HC
     App -.-> OTel
 ```
@@ -55,6 +57,7 @@ dotnet add package EricksonLopez.DapperExtensions.DependencyInjection
 dotnet add package EricksonLopez.DapperExtensions.OpenTelemetry
 dotnet add package EricksonLopez.DapperExtensions.HealthChecks
 dotnet add package EricksonLopez.DapperExtensions.SourceGenerators
+dotnet add package EricksonLopez.DapperExtensions.Analyzers
 ```
 
 ---
@@ -140,4 +143,4 @@ var orders = await MultiMapBuilder<Order>
 - Check out the [Cookbook](cookbook.md) for complete recipes.
 - Explore the [API Reference](api-reference.md) for full signatures.
 - Review [Best Practices](best-practices.md) for architectural guidelines.
-- Explore the [Showcase Documentation](showcase/README.md) for 11 progressive learning levels.
+- Explore the [Showcase Documentation](showcase/readme.md) for 12 progressive learning levels (Level 00 to Level 11).

@@ -16,7 +16,11 @@ public sealed class TimeOnlyTypeHandler : SqlMapper.TypeHandler<TimeOnly>
     /// </summary>
     public static readonly TimeOnlyTypeHandler Default = new();
 
-    /// <inheritdoc/>
+    /// <summary>
+    /// Assigns a <see cref="TimeOnly"/> value to a database parameter as <see cref="DbType.Time"/> using its <see cref="TimeSpan"/> offset.
+    /// </summary>
+    /// <param name="parameter">The database parameter to configure.</param>
+    /// <param name="value">The <see cref="TimeOnly"/> value to bind.</param>
     /// <exception cref="ArgumentNullException"><paramref name="parameter"/> is <see langword="null"/>.</exception>
     public override void SetValue(IDbDataParameter parameter, TimeOnly value)
     {
@@ -25,14 +29,29 @@ public sealed class TimeOnlyTypeHandler : SqlMapper.TypeHandler<TimeOnly>
         parameter.Value = value.ToTimeSpan();
     }
 
-    /// <inheritdoc/>
+    /// <summary>
+    /// Parses a database column value into a <see cref="TimeOnly"/> instance.
+    /// </summary>
+    /// <param name="value">The raw column value returned by the data reader.</param>
+    /// <returns>The parsed <see cref="TimeOnly"/> value.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="value"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="value"/> is <see cref="DBNull"/>.</exception>
     public override TimeOnly Parse(object value)
     {
+        ArgumentNullException.ThrowIfNull(value);
+        if (value is DBNull)
+        {
+            throw new ArgumentException("Cannot parse DBNull into non-nullable TimeOnly.", nameof(value));
+        }
+
         return value switch
         {
+            TimeOnly t => t,
             TimeSpan ts => TimeOnly.FromTimeSpan(ts),
             DateTime dt => TimeOnly.FromDateTime(dt),
-            string s when TimeOnly.TryParse(s, CultureInfo.InvariantCulture, out var parsed) => parsed,
+            DateTimeOffset dto => TimeOnly.FromDateTime(dto.DateTime),
+            string s when TimeOnly.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed) => parsed,
+            string s when DateTimeOffset.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var dtoParsed) => TimeOnly.FromDateTime(dtoParsed.DateTime),
             _ => TimeOnly.FromTimeSpan((TimeSpan)value)
         };
     }

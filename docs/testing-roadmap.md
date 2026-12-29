@@ -21,17 +21,18 @@ The framework is partitioned into high-cohesion, low-coupling packages following
 
 ```
 src/
-├── EricksonLopez.DapperExtensions               # Package component
-├── EricksonLopez.DapperExtensions.DependencyInjection# Package component
-├── EricksonLopez.DapperExtensions.HealthChecks  # Package component
-├── EricksonLopez.DapperExtensions.MariaDb       # Package component
-├── EricksonLopez.DapperExtensions.MySql         # Package component
-├── EricksonLopez.DapperExtensions.OpenTelemetry # Package component
-├── EricksonLopez.DapperExtensions.Oracle        # Package component
-├── EricksonLopez.DapperExtensions.PostgreSql    # Package component
-├── EricksonLopez.DapperExtensions.SourceGenerators# Package component
-├── EricksonLopez.DapperExtensions.Sqlite        # Package component
-├── EricksonLopez.DapperExtensions.SqlServer     # Package component
+├── EricksonLopez.DapperExtensions                      # Core package component
+├── EricksonLopez.DapperExtensions.Analyzers            # Roslyn diagnostic analyzer (EL_DAP001)
+├── EricksonLopez.DapperExtensions.DependencyInjection  # DI component
+├── EricksonLopez.DapperExtensions.HealthChecks         # HealthChecks component
+├── EricksonLopez.DapperExtensions.MariaDb              # MariaDB adapter
+├── EricksonLopez.DapperExtensions.MySql                # MySQL adapter
+├── EricksonLopez.DapperExtensions.OpenTelemetry        # OpenTelemetry component
+├── EricksonLopez.DapperExtensions.Oracle               # Oracle adapter
+├── EricksonLopez.DapperExtensions.PostgreSql           # PostgreSQL adapter
+├── EricksonLopez.DapperExtensions.SourceGenerators     # Roslyn incremental generator ([SqlEntity])
+├── EricksonLopez.DapperExtensions.Sqlite               # SQLite adapter
+└── EricksonLopez.DapperExtensions.SqlServer            # SQL Server adapter
 ```
 
 ---
@@ -51,6 +52,7 @@ src/
 | **U09** | `SourceGenerators` | `GENERATOR` | `DONE` | 100% | 100% | 100% | 100% |
 | **U10** | `Sqlite` | `ADAPTER` | `DONE` | 100% | 100% | 100% | 100% |
 | **U11** | `SqlServer` | `ADAPTER` | `DONE` | 100% | 100% | 100% | 100% |
+| **U12** | `Analyzers` | `ANALYZER` | `DONE` | 100% | 100% | 100% | 100% |
 
 ---
 
@@ -58,7 +60,7 @@ src/
 
 Each work unit is processed strictly according to the 17-step idempotent protocol defined in the Testing and Mutation Audit protocol:
 
-1. **READ**: Read `TESTING-ROADMAP.md` to identify the active unit.
+1. **READ**: Read `docs/testing-roadmap.md` to identify the active unit.
 2. **RECONCILE**: Inspect current source code and existing tests against the roadmap.
 3. **ANALYZE**: Determine contracts, preconditions, postconditions, branch logic, invariants, and edge cases.
 4. **PLAN**: Formulate test specifications (xUnit, NSubstitute, AwesomeAssertions, FsCheck, AutoFixture).
@@ -71,7 +73,7 @@ Each work unit is processed strictly according to the 17-step idempotent protoco
 11. **FIX**: Analyze surviving mutants, eliminate them with targeted tests or refactorings.
 12. **CLEAN**: Perform clean build.
 13. **VERIFY**: Re-execute test and coverage suites from clean state.
-14. **DOCUMENT**: Record metrics, evidence, exclusions, and decisions in `TESTING-ROADMAP.md`.
+14. **DOCUMENT**: Record metrics, evidence, exclusions, and decisions in `docs/testing-roadmap.md`.
 15. **CLOSE**: Mark unit as `DONE`.
 16. **RESET CONTEXT**: Clear transient execution state.
 17. **NEXT UNIT**: Advance to the next pending unit.

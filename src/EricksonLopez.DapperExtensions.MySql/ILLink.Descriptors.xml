@@ -1,0 +1,5 @@
+<linker>
+  <assembly fullname="MySqlConnector">
+    <type fullname="MySqlConnector.MySqlException" preserve="properties" />
+  </assembly>
+</linker>

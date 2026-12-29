@@ -36,8 +36,6 @@ public sealed class SqlResilienceExtensionsTests : IAsyncLifetime
         await _connection.DisposeAsync();
     }
 
-    // ─── Guard assertions ───────────────────────────────────────────────
-
     [Fact]
     public async Task ExecuteWithResilienceAsync_NullConnection_ThrowsArgumentNullException()
     {
@@ -136,10 +134,8 @@ public sealed class SqlResilienceExtensionsTests : IAsyncLifetime
         await act.Should().ThrowAsync<ArgumentNullException>().WithParameterName("pipeline");
     }
 
-    // ─── Execution with in-memory SQLite ─────────────────────────────────
-
     [Fact]
-    public async Task ExecuteWithResilienceAsync_ExecutesAndReturnsAffectedRows()
+    public async Task ExecuteWithResilienceAsync_ValidCommand_ExecutesAndReturnsAffectedRows()
     {
         var query = new SqlResult("INSERT INTO items (id, name) VALUES (@id, @name);", new Dictionary<string, object?>
         {
@@ -168,7 +164,7 @@ public sealed class SqlResilienceExtensionsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task QueryWithResilienceAsync_ReturnsSequence()
+    public async Task QueryWithResilienceAsync_ValidQuery_ReturnsSequence()
     {
         var insert = new SqlResult("INSERT INTO items (id, name) VALUES (10, 'A'), (20, 'B');", new Dictionary<string, object?>());
         await _connection.ExecuteWithResilienceAsync(insert, _pipeline);
@@ -184,7 +180,7 @@ public sealed class SqlResilienceExtensionsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task QuerySingleWithResilienceAsync_ReturnsSingleItem()
+    public async Task QuerySingleWithResilienceAsync_ValidQuery_ReturnsSingleItem()
     {
         var insert = new SqlResult("INSERT INTO items (id, name) VALUES (100, 'Single');", new Dictionary<string, object?>());
         await _connection.ExecuteWithResilienceAsync(insert, _pipeline);
@@ -198,7 +194,7 @@ public sealed class SqlResilienceExtensionsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task QuerySingleOrDefaultWithResilienceAsync_ReturnsItemOrDefault()
+    public async Task QuerySingleOrDefaultWithResilienceAsync_ValidQuery_ReturnsItemOrDefault()
     {
         var queryFound = new SqlResult("SELECT 42;", new Dictionary<string, object?>());
         var found = await _connection.QuerySingleOrDefaultWithResilienceAsync<int>(queryFound, _pipeline);
@@ -210,7 +206,7 @@ public sealed class SqlResilienceExtensionsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task QueryFirstWithResilienceAsync_ReturnsFirstItem()
+    public async Task QueryFirstWithResilienceAsync_ValidQuery_ReturnsFirstItem()
     {
         var insert = new SqlResult("INSERT INTO items (id, name) VALUES (201, 'First'), (202, 'Second');", new Dictionary<string, object?>());
         await _connection.ExecuteWithResilienceAsync(insert, _pipeline);
@@ -224,7 +220,7 @@ public sealed class SqlResilienceExtensionsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task QueryFirstOrDefaultWithResilienceAsync_ReturnsFirstItemOrDefault()
+    public async Task QueryFirstOrDefaultWithResilienceAsync_ValidQuery_ReturnsFirstItemOrDefault()
     {
         var queryFound = new SqlResult("SELECT 99;", new Dictionary<string, object?>());
         var found = await _connection.QueryFirstOrDefaultWithResilienceAsync<int>(queryFound, _pipeline);
@@ -236,7 +232,7 @@ public sealed class SqlResilienceExtensionsTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ExecuteScalarWithResilienceAsync_ReturnsScalarValue()
+    public async Task ExecuteScalarWithResilienceAsync_ValidQuery_ReturnsScalarValue()
     {
         var insert = new SqlResult("INSERT INTO items (id, name) VALUES (301, 'A'), (302, 'B'), (303, 'C');", new Dictionary<string, object?>());
         await _connection.ExecuteWithResilienceAsync(insert, _pipeline);

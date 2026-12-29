@@ -1,12 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFrameworks>net8.0;net9.0;net10.0</TargetFrameworks>
+    <TargetFramework>net10.0</TargetFramework>
     <AssemblyName>EricksonLopez.DapperExtensions.DependencyInjection</AssemblyName>
     <RootNamespace>EricksonLopez.DapperExtensions.DependencyInjection</RootNamespace>
     <PackageId>EricksonLopez.DapperExtensions.DependencyInjection</PackageId>
     <Description>Dependency Injection extensions for EricksonLopez.DapperExtensions. Provides seamless registration for Dapper type handlers, transient error detectors, and resilience configurations in ASP.NET Core and .NET Generic Host.</Description>
-    <PackageTags>$(CommonPackageTags);dependency-injection;service-collection;aspnet-core;generic-host</PackageTags>
+    <PackageTags>$(CommonPackageTags);dapper;dependency-injection;service-collection;generic-host;configuration;dapper-extensions;options-pattern</PackageTags>
     <IsPackable>true</IsPackable>
   </PropertyGroup>
 

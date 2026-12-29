@@ -4,8 +4,9 @@ using System;
 namespace EricksonLopez.DapperExtensions;
 
 /// <summary>
-/// Specifies that a class or struct is a SQL entity suitable for source-generated, zero-reflection Native AOT
-/// <see cref="MultiMap.IDataReaderMapper{T}"/> hydration.
+/// Specifies that a partial class is a SQL entity for which the Roslyn incremental source generator
+/// emits compile-time, zero-reflection Native AOT hydration methods (<c>ReadFromDataReader</c>,
+/// <c>GetMultiMapReaderFactory</c>, and <see cref="MultiMap.IDataReaderMapper{T}"/>).
 /// </summary>
 [AttributeUsage(AttributeTargets.Class | AttributeTargets.Struct, AllowMultiple = false, Inherited = false)]
 public sealed class SqlEntityAttribute : Attribute
@@ -18,7 +19,7 @@ public sealed class SqlEntityAttribute : Attribute
     }
 
     /// <summary>
-    /// Gets or sets the optional table name associated with this entity.
+    /// Gets or sets the optional database table name metadata associated with this entity.
     /// </summary>
     public string? TableName { get; set; }
 }

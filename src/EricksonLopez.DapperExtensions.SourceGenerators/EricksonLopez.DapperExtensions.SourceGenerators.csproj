@@ -1,3 +1,4 @@
+<!-- Copyright © Erickson Lopez. MIT License. -->
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
@@ -7,7 +8,7 @@
     <RootNamespace>EricksonLopez.DapperExtensions.SourceGenerators</RootNamespace>
     <PackageId>EricksonLopez.DapperExtensions.SourceGenerators</PackageId>
     <Description>Roslyn source generator for zero-reflection Native AOT IDataReaderMapper implementations in EricksonLopez.DapperExtensions.</Description>
-    <PackageTags>$(CommonPackageTags);source-generator;roslyn;native-aot;code-generation;mapping</PackageTags>
+    <PackageTags>$(CommonPackageTags);source-generator;roslyn;code-generation;mapping;native-aot</PackageTags>
     <IsRoslynComponent>true</IsRoslynComponent>
     <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
     <IsPackable>true</IsPackable>
@@ -16,11 +17,25 @@
     <DebugSymbols>true</DebugSymbols>
     <EnableTrimAnalyzer>false</EnableTrimAnalyzer>
     <EnablePackageValidation>false</EnablePackageValidation>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <IncludeSymbols>false</IncludeSymbols>
+    <DevelopmentDependency>true</DevelopmentDependency>
+    <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
+    <NoWarn>$(NoWarn);NU5128</NoWarn>
   </PropertyGroup>
+
+  <ItemGroup>
+    <AdditionalFiles Include="AnalyzerReleases.Shipped.md" />
+    <AdditionalFiles Include="AnalyzerReleases.Unshipped.md" />
+  </ItemGroup>
 
   <ItemGroup>
     <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
     <PackageReference Include="Microsoft.CodeAnalysis.Analyzers" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="$(OutputPath)\$(AssemblyName).dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
   </ItemGroup>
 
 </Project>

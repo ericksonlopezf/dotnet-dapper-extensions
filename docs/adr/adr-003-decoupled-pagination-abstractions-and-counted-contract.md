@@ -1,17 +1,17 @@
 # ADR-003: Decoupled Pagination Abstractions and ICountedPagedList Contract
 
 ## Status
-Superseded by Ecosystem Unification on `EricksonLopez.Pagination`
+Superseded by Ecosystem Unification on [`EricksonLopez.Pagination`](https://github.com/ericksonlopezf/dotnet-pagination) (Ecosystem `ADR-020`)
 
 ## Date
 2026-09-04
 
 ## Context
-`EricksonLopez.DapperExtensions` provides database-specific provider packages (`PostgreSQL`, `MySql`, `MariaDB`, `Oracle`, `Sqlite`, `SqlServer`) that include paginated query helpers (`QueryPagedAsync<T>`, `QueryPagedMultipleAsync<T>`, and `QueryCursorPagedAsync<T>`).
+`EricksonLopez.DapperExtensions` provides database-specific provider packages (`PostgreSql`, `MySql`, `MariaDb`, `Oracle`, `Sqlite`, `SqlServer`) that include paginated query helpers (`QueryPagedAsync<T>`, `QueryPagedMultipleAsync<T>`, and `QueryCursorPagedAsync<T>`).
 
 ## Decision
-1. All pagination across the ecosystem is standardized on the official `EricksonLopez.Pagination` and `EricksonLopez.Pagination.Abstractions` packages.
-2. `EricksonLopez.DapperExtensions` directly references `EricksonLopez.Pagination` (via project directory during active development), eliminating any duplicated pagination models or local wrapper classes.
+1. All pagination across the ecosystem is standardized on the official `EricksonLopez.Pagination` and `EricksonLopez.Pagination.Abstractions` NuGet packages (`3.0.0`).
+2. `EricksonLopez.DapperExtensions` consumes `EricksonLopez.Pagination` and `EricksonLopez.Pagination.Abstractions` via Central Package Management (`Directory.Packages.props`), eliminating any duplicated pagination models or local wrapper classes.
 3. Pagination returns canonical `ICountedPagedList<T>` (for counted offset pagination) and `ICursorPagedList<T>` (for keyset pagination) materialized via `PagedList<T>` / `CursorPagedList<T>`.
 
 ## Architectural & Technical Rationale

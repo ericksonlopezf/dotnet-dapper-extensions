@@ -59,15 +59,15 @@ sequenceDiagram
     participant Server as Dapper Keyset Extension
     participant DB as Database Engine
 
-    Client->>Server: Request Page 1 (First = 10)
-    Server->>DB: SELECT * FROM products ORDER BY id ASC LIMIT 11
-    DB-->>Server: 11 rows returned (hasMore = true)
-    Server-->>Client: Page 1 items + EndCursor = "10" + HasNextPage = true
+    Client->>Server: "Request Page 1 (First = 10)"
+    Server->>DB: "SELECT * FROM products ORDER BY id ASC LIMIT 11"
+    DB-->>Server: "11 rows returned (hasMore = true)"
+    Server-->>Client: "Page 1 items + EndCursor = 10 + HasNextPage = true"
 
-    Client->>Server: Request Page 2 (First = 10, After = "10")
-    Server->>DB: SELECT * FROM products WHERE id > 10 ORDER BY id ASC LIMIT 11
-    DB-->>Server: 11 rows returned (hasMore = true)
-    Server-->>Client: Page 2 items + EndCursor = "20"
+    Client->>Server: "Request Page 2 (First = 10, After = 10)"
+    Server->>DB: "SELECT * FROM products WHERE id > @__cursorValue ORDER BY id ASC LIMIT 11"
+    DB-->>Server: "11 rows returned (hasMore = true)"
+    Server-->>Client: "Page 2 items + EndCursor = 20"
 ```
 
 ### Initial Page Request
@@ -89,7 +89,7 @@ Console.WriteLine($"End Cursor: {cursorPagedList.EndCursor}");
 Console.WriteLine($"Has Next Page: {cursorPagedList.HasNextPage}");
 ```
 
-### Forward Navigation with `After`
+### Strongly-Typed Forward Navigation with `After` (`QueryCursorPagedAsync<T, TCursor>`)
 ```csharp
 if (cursorPagedList.HasNextPage && cursorPagedList.EndCursor != null)
 {
@@ -99,11 +99,14 @@ if (cursorPagedList.HasNextPage && cursorPagedList.EndCursor != null)
         After = cursorPagedList.EndCursor
     };
 
-    var nextPageList = await connection.QueryCursorPagedAsync<Product>(
+    var nextPageList = await connection.QueryCursorPagedAsync<Product, long>(
         sql: "SELECT id, sku, name, price, stock_quantity AS StockQuantity FROM products",
         cursorColumn: "id",
         parameters: nextCursorParams,
-        cursorSelector: p => p.Id.ToString(CultureInfo.InvariantCulture));
+        cursorSelector: p => p.Id,
+        cursorParser: raw => long.Parse(raw, CultureInfo.InvariantCulture),
+        cursorFormatter: id => id.ToString(CultureInfo.InvariantCulture),
+        cursorDbType: DbType.Int64);
 }
 ```
 

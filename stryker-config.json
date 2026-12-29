@@ -2,9 +2,9 @@
   "stryker-config": {
     "project": "EricksonLopez.DapperExtensions.csproj",
     "test-projects": [
-      "tests/EricksonLopez.DapperExtensions.Tests/EricksonLopez.DapperExtensions.Tests.csproj",
-      "tests/EricksonLopez.DapperExtensions.Tests.Resilience/EricksonLopez.DapperExtensions.Tests.Resilience.csproj",
-      "tests/EricksonLopez.DapperExtensions.Tests.UnitOfWork/EricksonLopez.DapperExtensions.Tests.UnitOfWork.csproj"
+      "EricksonLopez.DapperExtensions.Tests.csproj",
+      "../EricksonLopez.DapperExtensions.Tests.Resilience/EricksonLopez.DapperExtensions.Tests.Resilience.csproj",
+      "../EricksonLopez.DapperExtensions.Tests.UnitOfWork/EricksonLopez.DapperExtensions.Tests.UnitOfWork.csproj"
     ],
     "test-case-filter": "Category!=Integration",
     "mutate": [

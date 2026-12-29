@@ -5,6 +5,7 @@ using System.Collections.Generic;
 using System.Data;
 using System.Data.Common;
 using System.Diagnostics.CodeAnalysis;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 
@@ -12,18 +13,19 @@ namespace EricksonLopez.DapperExtensions.Testing.Common;
 
 #pragma warning disable CS8765, CS8767, CS8766, CS8769, CA1010, CA1816, CA1034, CA1711
 
-/// <summary>
-/// In-memory generic DbDataReader test double.
-/// </summary>
 public sealed class TestAdoDataReader : DbDataReader
 {
     private readonly IReadOnlyList<IReadOnlyDictionary<string, object?>> _rows;
+    private readonly IReadOnlyList<string> _columnNames;
     private int _currentIndex = -1;
     private bool _isClosed;
 
-    public TestAdoDataReader(IReadOnlyList<IReadOnlyDictionary<string, object?>> rows)
+    public TestAdoDataReader(
+        IReadOnlyList<IReadOnlyDictionary<string, object?>> rows,
+        IReadOnlyList<string>? columnNames = null)
     {
         _rows = rows ?? Array.Empty<IReadOnlyDictionary<string, object?>>();
+        _columnNames = columnNames ?? (_rows.Count > 0 ? _rows[0].Keys.ToArray() : Array.Empty<string>());
     }
 
     private IReadOnlyDictionary<string, object?> CurrentRow
@@ -31,12 +33,15 @@ public sealed class TestAdoDataReader : DbDataReader
         get
         {
             if (_currentIndex < 0 || _currentIndex >= _rows.Count)
+            {
                 throw new InvalidOperationException("No current row available.");
+            }
+
             return _rows[_currentIndex];
         }
     }
 
-    public override int FieldCount => _rows.Count > 0 ? _rows[0].Count : 0;
+    public override int FieldCount => _columnNames.Count;
     public override bool HasRows => _rows.Count > 0;
     public override bool IsClosed => _isClosed;
     public override int RecordsAffected => -1;
@@ -47,7 +52,11 @@ public sealed class TestAdoDataReader : DbDataReader
 
     public override bool Read()
     {
-        if (_isClosed) return false;
+        if (_isClosed)
+        {
+            return false;
+        }
+
         _currentIndex++;
         return _currentIndex < _rows.Count;
     }
@@ -63,20 +72,18 @@ public sealed class TestAdoDataReader : DbDataReader
 
     public override void Close() => _isClosed = true;
 
-    public override string GetName(int ordinal)
-    {
-        var keys = new List<string>(CurrentRow.Keys);
-        return keys[ordinal];
-    }
+    public override string GetName(int ordinal) => _columnNames[ordinal];
 
     public override int GetOrdinal(string name)
     {
-        var keys = new List<string>(CurrentRow.Keys);
-        for (int i = 0; i < keys.Count; i++)
+        for (int i = 0; i < _columnNames.Count; i++)
         {
-            if (string.Equals(keys[i], name, StringComparison.OrdinalIgnoreCase))
+            if (string.Equals(_columnNames[i], name, StringComparison.OrdinalIgnoreCase))
+            {
                 return i;
+            }
         }
+
         throw new IndexOutOfRangeException($"Column '{name}' not found.");
     }
 
@@ -93,6 +100,7 @@ public sealed class TestAdoDataReader : DbDataReader
         {
             values[i] = GetValue(i);
         }
+
         return count;
     }
 
@@ -117,8 +125,27 @@ public sealed class TestAdoDataReader : DbDataReader
     public override long GetInt64(int ordinal) => Convert.ToInt64(GetValue(ordinal));
     public override string GetString(int ordinal) => GetValue(ordinal)?.ToString() ?? string.Empty;
     public override string GetDataTypeName(int ordinal) => GetFieldType(ordinal).Name;
+
     [UnconditionalSuppressMessage("Trimming", "IL2073", Justification = "Test double provides dynamic runtime type")]
     [return: DynamicallyAccessedMembers(DynamicallyAccessedMemberTypes.PublicFields | DynamicallyAccessedMemberTypes.PublicProperties)]
-    public override Type GetFieldType(int ordinal) => GetValue(ordinal).GetType();
+    public override Type GetFieldType(int ordinal)
+    {
+        if (_currentIndex >= 0 && _currentIndex < _rows.Count)
+        {
+            return GetValue(ordinal).GetType();
+        }
+
+        if (_rows.Count > 0)
+        {
+            var firstVal = _rows[0][_columnNames[ordinal]];
+            if (firstVal is not null)
+            {
+                return firstVal.GetType();
+            }
+        }
+
+        return typeof(object);
+    }
+
     public override IEnumerator GetEnumerator() => new DbEnumerator(this, closeReader: false);
 }

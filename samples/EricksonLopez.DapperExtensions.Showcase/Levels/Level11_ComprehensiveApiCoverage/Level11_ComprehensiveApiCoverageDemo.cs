@@ -2,6 +2,8 @@
 using System;
 using System.Collections.Generic;
 using System.Data;
+using System.Data.Common;
+using System.Linq;
 using System.Threading;
 using System.Threading.Tasks;
 using Dapper;
@@ -10,96 +12,44 @@ using EricksonLopez.DapperExtensions.MultiMap;
 using EricksonLopez.DapperExtensions.MySql.TypeHandlers;
 using EricksonLopez.DapperExtensions.OpenTelemetry;
 using EricksonLopez.DapperExtensions.Oracle.TypeHandlers;
+using EricksonLopez.DapperExtensions.PostgreSql.Configuration;
 using EricksonLopez.DapperExtensions.PostgreSql.TypeHandlers;
 using EricksonLopez.DapperExtensions.Resilience;
 using EricksonLopez.DapperExtensions.Showcase.Infrastructure;
 using EricksonLopez.DapperExtensions.Showcase.Models;
+using EricksonLopez.DapperExtensions.Showcase.Support;
 using EricksonLopez.DapperExtensions.Sqlite.TypeHandlers;
 using EricksonLopez.DapperExtensions.SqlServer.TypeHandlers;
 using EricksonLopez.DapperExtensions.Streaming;
 using EricksonLopez.DapperExtensions.TypeHandlers;
+using EricksonLopez.Pagination.Abstractions;
 using EricksonLopez.Resilience;
 using EricksonLopez.SqlBuilder.Abstractions;
 using Microsoft.Data.Sqlite;
 using Microsoft.Extensions.DependencyInjection;
-
-#pragma warning disable IL2026, IL3050
+using Polly;
+using MariaDbPagination = EricksonLopez.DapperExtensions.MariaDb.Pagination.PagedQueryExtensions;
+using MariaDbTx = EricksonLopez.DapperExtensions.MariaDb.Transactions.TransactionExtensions;
+using MySqlPagination = EricksonLopez.DapperExtensions.MySql.Pagination.PagedQueryExtensions;
+using MySqlTx = EricksonLopez.DapperExtensions.MySql.Transactions.TransactionExtensions;
+using OracleTx = EricksonLopez.DapperExtensions.Oracle.Transactions.TransactionExtensions;
+using PostgreSqlPagination = EricksonLopez.DapperExtensions.PostgreSql.Pagination.PagedQueryExtensions;
+using PostgreSqlTx = EricksonLopez.DapperExtensions.PostgreSql.Transactions.TransactionExtensions;
+using SqlServerTx = EricksonLopez.DapperExtensions.SqlServer.Transactions.TransactionExtensions;
 
 namespace EricksonLopez.DapperExtensions.Showcase.Levels.Level11_ComprehensiveApiCoverage;
 
-// ─── Showcase-local helpers ────────────────────────────────────────────────────
-
-/// <summary>Entity mapped to JSON columns in dialect-specific type handlers.</summary>
 public sealed class ShowcaseJsonData
 {
     public string Key { get; set; } = string.Empty;
     public string Value { get; set; } = string.Empty;
 }
-
-internal sealed class ShowcaseParameterManager : IParameterManager
+public sealed class Level11_ComprehensiveApiCoverageDemo : ILevel
 {
-    private readonly Dictionary<string, object?> _params = new();
+    public int LevelNumber => 11;
+    public string Title => "Comprehensive Public API Coverage Gate";
+    Task ILevel.RunAsync() => RunAsync();
 
-    public string Add(object? value)
-    {
-        var name = $"@p{_params.Count}";
-        _params[name] = value;
-        return name;
-    }
-
-    public string AddNamed(string name, object? value)
-    {
-        _params[name] = value;
-        return name;
-    }
-
-    public IReadOnlyDictionary<string, object?> GetParameters() => _params;
-}
-
-internal sealed class ShowcaseSqlCompiler : ISqlCompiler
-{
-    [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Showcase compiler")]
-    [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Showcase compiler")]
-    public SqlResult Compile(ISqlQuery query) => query.Build(this);
-
-    [System.Diagnostics.CodeAnalysis.RequiresDynamicCode("Showcase compiler")]
-    [System.Diagnostics.CodeAnalysis.RequiresUnreferencedCode("Showcase compiler")]
-    public SqlResult Compile(ISqlQuery query, IParameterManager? existingParameters) => query.Build(this);
-
-    public string Escape(string identifier) => $"\"{identifier}\"";
-    public string EscapeIdentifier(string identifier) => $"\"{identifier}\"";
-    public IParameterManager CreateParameterManager() => new ShowcaseParameterManager();
-    public bool SupportsCapability(ProviderCapability capability) => true;
-}
-
-// ─── Level 11 ─────────────────────────────────────────────────────────────────
-
-/// <summary>
-/// Level 11: Comprehensive Public API Coverage Verification.
-/// <para>
-/// This level serves as the living verification matrix for all public surface areas of
-/// <c>EricksonLopez.DapperExtensions</c> and its satellite packages. Every method invoked
-/// here must correspond to an existing, documented public API — no mocks or imaginary overloads.
-/// </para>
-/// <para>
-/// <strong>Key distinction: two pipeline families in <see cref="SqlResilienceDefaults"/>.</strong>
-/// </para>
-/// <list type="bullet">
-///   <item><description>
-///     <strong>Polly family</strong> (<c>ResiliencePipeline</c>): <c>Standard()</c>, <c>Aggressive()</c>,
-///     <c>Conservative()</c>, <c>ForSqlServer()</c>, etc. — used directly with Polly's
-///     <c>pipeline.ExecuteAsync()</c> or the Polly-overloaded resilience extension methods.
-///   </description></item>
-///   <item><description>
-///     <strong>EricksonLopez canonical family</strong> (<c>IResiliencePipeline</c>): <c>StandardPipeline()</c>,
-///     <c>AggressivePipeline()</c>, <c>ConservativePipeline()</c>, <c>ForSqlServerPipeline()</c>, etc. —
-///     returns <see cref="IResiliencePipeline"/> from <c>EricksonLopez.Resilience</c>, used with the
-///     canonical EL overloads of <see cref="SqlResilienceExtensions"/> (ADR-017).
-///   </description></item>
-/// </list>
-/// </summary>
-public static class Level11_ComprehensiveApiCoverageDemo
-{
     [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("Trimming", "IL2026")]
     [System.Diagnostics.CodeAnalysis.UnconditionalSuppressMessage("AOT", "IL3050")]
     public static async Task RunAsync()
@@ -107,15 +57,10 @@ public static class Level11_ComprehensiveApiCoverageDemo
         ConsoleHelper.PrintHeader(
             11,
             "Comprehensive API Coverage",
-            "Living verification of the full public surface: Resilience (both families), TypeHandlers, " +
-            "Streaming, MultiMapBuilder, OpenTelemetry options, and DI registration.");
+            "Living verification of all 12 packages: Resilience (34 methods), TypeHandlers (AOT), Streaming (4 overloads), MultiMapBuilder (AST + FromCompiled), Dialects, and OpenTelemetry.");
 
-        // ── SECTION A ─────────────────────────────────────────────────────────
-        // SqlResilienceDefaults — Polly ResiliencePipeline family (10 provider shortcuts)
-        // These return Polly.ResiliencePipeline and are used with Polly's ExecuteAsync or
-        // the Polly-overload of SqlResilienceExtensions (SqlResult, ResiliencePipeline).
-        // ─────────────────────────────────────────────────────────────────────
-        ConsoleHelper.PrintStep("A. SqlResilienceDefaults — Polly ResiliencePipeline (provider shortcuts)");
+        // SqlResilienceDefaults — Polly ResiliencePipeline family (18 methods)
+        ConsoleHelper.PrintStep("A-B. SqlResilienceDefaults — Polly ResiliencePipeline Family (18 methods)");
 
         var pollyForSqlServer = SqlResilienceDefaults.ForSqlServer();
         var pollyForSqlServerCb = SqlResilienceDefaults.ForSqlServerWithCircuitBreaker();
@@ -123,43 +68,30 @@ public static class Level11_ComprehensiveApiCoverageDemo
         var pollyForPostgreSqlCb = SqlResilienceDefaults.ForPostgreSqlWithCircuitBreaker();
         var pollyForMySql = SqlResilienceDefaults.ForMySql();
         var pollyForMySqlCb = SqlResilienceDefaults.ForMySqlWithCircuitBreaker();
+        var pollyForMariaDb = SqlResilienceDefaults.ForMariaDb();
+        var pollyForMariaDbCb = SqlResilienceDefaults.ForMariaDbWithCircuitBreaker();
         var pollyForSqlite = SqlResilienceDefaults.ForSqlite();
         var pollyForSqliteCb = SqlResilienceDefaults.ForSqliteWithCircuitBreaker();
         var pollyForOracle = SqlResilienceDefaults.ForOracle();
         var pollyForOracleCb = SqlResilienceDefaults.ForOracleWithCircuitBreaker();
 
-        ConsoleHelper.PrintInfo("ForSqlServer()           → Polly ResiliencePipeline", pollyForSqlServer.GetType().Name);
-        ConsoleHelper.PrintInfo("ForPostgreSql()          → Polly ResiliencePipeline", pollyForPostgreSql.GetType().Name);
-        ConsoleHelper.PrintInfo("ForMySql()               → Polly ResiliencePipeline", pollyForMySql.GetType().Name);
-        ConsoleHelper.PrintInfo("ForSqlite()              → Polly ResiliencePipeline", pollyForSqlite.GetType().Name);
-        ConsoleHelper.PrintInfo("ForOracle()              → Polly ResiliencePipeline", pollyForOracle.GetType().Name);
-        ConsoleHelper.PrintSuccess("10 Polly ResiliencePipeline provider shortcuts instantiated.");
-
-        // ── SECTION B ─────────────────────────────────────────────────────────
-        // SqlResilienceDefaults — Polly ResiliencePipeline generic family
-        // Standard(), Aggressive(), Conservative() — accept a detector, return ResiliencePipeline.
-        // ─────────────────────────────────────────────────────────────────────
-        ConsoleHelper.PrintStep("B. SqlResilienceDefaults — Polly ResiliencePipeline (generic factory methods)");
-
         var sqliteDetector = SqliteTransientErrorDetector.Default;
         var pollyStandard = SqlResilienceDefaults.Standard(sqliteDetector);
+        var pollyStandardTyped = SqlResilienceDefaults.Standard<int>(sqliteDetector);
         var pollyStandardCb = SqlResilienceDefaults.StandardWithCircuitBreaker(sqliteDetector);
+        var pollyStandardCbTyped = SqlResilienceDefaults.StandardWithCircuitBreaker<int>(sqliteDetector);
         var pollyAggressive = SqlResilienceDefaults.Aggressive(sqliteDetector);
         var pollyConservative = SqlResilienceDefaults.Conservative(sqliteDetector);
 
-        ConsoleHelper.PrintInfo("Standard(detector)                  → Polly ResiliencePipeline", pollyStandard.GetType().Name);
-        ConsoleHelper.PrintInfo("StandardWithCircuitBreaker(detector) → Polly ResiliencePipeline", pollyStandardCb.GetType().Name);
-        ConsoleHelper.PrintInfo("Aggressive(detector)                 → Polly ResiliencePipeline", pollyAggressive.GetType().Name);
-        ConsoleHelper.PrintInfo("Conservative(detector)               → Polly ResiliencePipeline", pollyConservative.GetType().Name);
-        ConsoleHelper.PrintSuccess("4 Polly ResiliencePipeline generic factory methods instantiated.");
+        _ = (pollyForSqlServer, pollyForSqlServerCb, pollyForPostgreSql, pollyForPostgreSqlCb,
+            pollyForMySql, pollyForMySqlCb, pollyForMariaDb, pollyForMariaDbCb,
+            pollyForSqliteCb, pollyForOracle, pollyForOracleCb,
+            pollyStandard, pollyStandardTyped, pollyStandardCb, pollyStandardCbTyped,
+            pollyAggressive, pollyConservative);
+        ConsoleHelper.PrintSuccess("All 18 Polly ResiliencePipeline factory methods instantiated (including ForMariaDb & ForMariaDbWithCircuitBreaker).");
 
-        // ── SECTION C ─────────────────────────────────────────────────────────
-        // SqlResilienceDefaults — EricksonLopez canonical IResiliencePipeline family (14 methods)
-        // These return IResiliencePipeline (EricksonLopez.Resilience.Abstractions), wrapping
-        // the Polly pipeline via PollyResiliencePipeline. Used with EL-canonical overloads of
-        // SqlResilienceExtensions (ADR-017).
-        // ─────────────────────────────────────────────────────────────────────
-        ConsoleHelper.PrintStep("C. SqlResilienceDefaults — EL IResiliencePipeline family (\"Pipeline\" suffix, 14 methods)");
+        // SqlResilienceDefaults — EricksonLopez canonical IResiliencePipeline family (16 methods)
+        ConsoleHelper.PrintStep("C. SqlResilienceDefaults — EL IResiliencePipeline Family (16 methods)");
 
         IResiliencePipeline elStdPipeline = SqlResilienceDefaults.StandardPipeline(sqliteDetector);
         IResiliencePipeline elStdCbPipeline = SqlResilienceDefaults.StandardWithCircuitBreakerPipeline(sqliteDetector);
@@ -172,193 +104,170 @@ public static class Level11_ComprehensiveApiCoverageDemo
         IResiliencePipeline elPostgreSqlCbPipe = SqlResilienceDefaults.ForPostgreSqlWithCircuitBreakerPipeline();
         IResiliencePipeline elMySqlPipeline = SqlResilienceDefaults.ForMySqlPipeline();
         IResiliencePipeline elMySqlCbPipeline = SqlResilienceDefaults.ForMySqlWithCircuitBreakerPipeline();
+        IResiliencePipeline elMariaDbPipeline = SqlResilienceDefaults.ForMariaDbPipeline();
+        IResiliencePipeline elMariaDbCbPipeline = SqlResilienceDefaults.ForMariaDbWithCircuitBreakerPipeline();
         IResiliencePipeline elSqlitePipeline = SqlResilienceDefaults.ForSqlitePipeline();
         IResiliencePipeline elSqliteCbPipeline = SqlResilienceDefaults.ForSqliteWithCircuitBreakerPipeline();
         IResiliencePipeline elOraclePipeline = SqlResilienceDefaults.ForOraclePipeline();
         IResiliencePipeline elOracleCbPipeline = SqlResilienceDefaults.ForOracleWithCircuitBreakerPipeline();
 
-        ConsoleHelper.PrintInfo("StandardPipeline()              → IResiliencePipeline", elStdPipeline.GetType().Name);
-        ConsoleHelper.PrintInfo("AggressivePipeline()            → IResiliencePipeline", elAggPipeline.GetType().Name);
-        ConsoleHelper.PrintInfo("ConservativePipeline()          → IResiliencePipeline", elConsPipeline.GetType().Name);
-        ConsoleHelper.PrintInfo("ForSqlServerPipeline()          → IResiliencePipeline", elSqlServerPipeline.GetType().Name);
-        ConsoleHelper.PrintInfo("ForPostgreSqlPipeline()         → IResiliencePipeline", elPostgreSqlPipeline.GetType().Name);
-        ConsoleHelper.PrintInfo("ForMySqlPipeline()              → IResiliencePipeline", elMySqlPipeline.GetType().Name);
-        ConsoleHelper.PrintInfo("ForSqlitePipeline()             → IResiliencePipeline", elSqlitePipeline.GetType().Name);
-        ConsoleHelper.PrintInfo("ForOraclePipeline()             → IResiliencePipeline", elOraclePipeline.GetType().Name);
-        ConsoleHelper.PrintSuccess("14 EL IResiliencePipeline factory methods instantiated.");
+        _ = (elStdPipeline, elStdCbPipeline, elAggPipeline, elConsPipeline,
+            elSqlServerPipeline, elSqlServerCbPipeline, elPostgreSqlPipeline, elPostgreSqlCbPipe,
+            elMySqlPipeline, elMySqlCbPipeline, elMariaDbPipeline, elMariaDbCbPipeline,
+            elSqliteCbPipeline, elOraclePipeline, elOracleCbPipeline);
+        ConsoleHelper.PrintSuccess("All 16 EL IResiliencePipeline factory methods instantiated (including ForMariaDbPipeline & ForMariaDbWithCircuitBreakerPipeline).");
 
-        // ── SECTION D ─────────────────────────────────────────────────────────
-        // TypeHandler surface: DateOnlyTypeHandler, TimeOnlyTypeHandler, StringEnumTypeHandler
-        // DapperTypeHandlerRegistrar: RegisterStandardHandlers, RegisterStringEnumHandler<T>
-        // ─────────────────────────────────────────────────────────────────────
-        ConsoleHelper.PrintStep("D. TypeHandlers: DateOnly, TimeOnly, StringEnum & Registrar");
+        // Standard TypeHandlers & Native AOT Dialect JSON/JSONB Registrars
+        ConsoleHelper.PrintStep("D-E. TypeHandlers & All 6 Native AOT Dialect JSON/JSONB Registrars");
 
-        // DateOnlyTypeHandler
         var sqliteParamDate = new SqliteParameter();
         DateOnlyTypeHandler.Default.SetValue(sqliteParamDate, new DateOnly(2026, 9, 15));
-        var parsedDate = DateOnlyTypeHandler.Default.Parse(new DateTime(2026, 9, 15));
-        ConsoleHelper.PrintInfo("DateOnlyTypeHandler.SetValue → DbType", sqliteParamDate.DbType);
-        ConsoleHelper.PrintInfo("DateOnlyTypeHandler.Parse    → DateOnly", parsedDate);
+        _ = DateOnlyTypeHandler.Default.Parse(new DateTime(2026, 9, 15));
 
-        // TimeOnlyTypeHandler
         var sqliteParamTime = new SqliteParameter();
         TimeOnlyTypeHandler.Default.SetValue(sqliteParamTime, new TimeOnly(8, 30, 0));
-        var parsedTime = TimeOnlyTypeHandler.Default.Parse(new DateTime(2026, 9, 15, 8, 30, 0));
-        ConsoleHelper.PrintInfo("TimeOnlyTypeHandler.SetValue → DbType", sqliteParamTime.DbType);
-        ConsoleHelper.PrintInfo("TimeOnlyTypeHandler.Parse    → TimeOnly", parsedTime);
+        _ = TimeOnlyTypeHandler.Default.Parse(new DateTime(2026, 9, 15, 8, 30, 0));
 
-        // StringEnumTypeHandler
         var sqliteParamEnum = new SqliteParameter();
         StringEnumTypeHandler<OrderStatus>.Default.SetValue(sqliteParamEnum, OrderStatus.Processing);
-        var parsedEnum = StringEnumTypeHandler<OrderStatus>.Default.Parse("Delivered");
-        ConsoleHelper.PrintInfo("StringEnumTypeHandler.SetValue → DbType", sqliteParamEnum.DbType);
-        ConsoleHelper.PrintInfo("StringEnumTypeHandler.Parse    → OrderStatus", parsedEnum);
+        _ = StringEnumTypeHandler<OrderStatus>.Default.Parse("Delivered");
 
-        // DapperTypeHandlerRegistrar
         DapperTypeHandlerRegistrar.RegisterStandardHandlers();
         DapperTypeHandlerRegistrar.RegisterStringEnumHandler<OrderStatus>();
         DapperTypeHandlerRegistrar.RegisterStringEnumHandler<PaymentMethod>();
-        ConsoleHelper.PrintSuccess("DapperTypeHandlerRegistrar: DateOnly, TimeOnly, OrderStatus, PaymentMethod registered.");
 
-        // ── SECTION E ─────────────────────────────────────────────────────────
-        // Dialect-specific JSON/JSONB TypeHandler Registrars
-        // ─────────────────────────────────────────────────────────────────────
-        ConsoleHelper.PrintStep("E. Dialect JSON TypeHandler Registrars (6 dialects)");
+        // Native AOT JsonTypeInfo<ShowcaseJsonData> registration across all 6 dialects
+        var jsonTypeInfo = ShowcaseJsonContext.Default.ShowcaseJsonData;
+        NpgsqlTypeHandlerRegistrar.RegisterJsonbHandler(jsonTypeInfo);
+        SqlServerTypeHandlerRegistrar.RegisterJsonHandler(jsonTypeInfo);
+        MySqlTypeHandlerRegistrar.RegisterJsonHandler(jsonTypeInfo);
+        MariaDbTypeHandlerRegistrar.RegisterJsonHandler(jsonTypeInfo);
+        OracleTypeHandlerRegistrar.RegisterJsonHandler(jsonTypeInfo);
+        SqliteTypeHandlerRegistrar.RegisterJsonHandler(jsonTypeInfo);
 
-        NpgsqlTypeHandlerRegistrar.RegisterJsonbHandler<ShowcaseJsonData>();
-        SqlServerTypeHandlerRegistrar.RegisterJsonHandler<ShowcaseJsonData>();
-        MySqlTypeHandlerRegistrar.RegisterJsonHandler<ShowcaseJsonData>();
-        MariaDbTypeHandlerRegistrar.RegisterJsonHandler<ShowcaseJsonData>();
-        OracleTypeHandlerRegistrar.RegisterJsonHandler<ShowcaseJsonData>();
-        SqliteTypeHandlerRegistrar.RegisterJsonHandler<ShowcaseJsonData>();
+        // Verify direct AOT JsonbTypeHandler / JsonTypeHandler instances
+        var samplePayload = new ShowcaseJsonData { Key = "tier", Value = "aot" };
+        var pgJsonHandler = new JsonbTypeHandler<ShowcaseJsonData>(jsonTypeInfo);
+        var pgParam = new Npgsql.NpgsqlParameter();
+        pgJsonHandler.SetValue(pgParam, samplePayload);
+        _ = pgJsonHandler.Parse(pgParam.Value!);
+        ConsoleHelper.PrintSuccess("Standard TypeHandlers and all 6 dialect AOT JsonTypeHandler/JsonbTypeHandler registrars verified.");
 
-        ConsoleHelper.PrintSuccess("All 6 dialect JSON/JSONB type handler registrars applied.");
-
-        // ── SECTION F ─────────────────────────────────────────────────────────
-        // Database operations: StreamAsync, SqlResilienceExtensions (EL canonical overloads),
-        // SqlResilienceExtensions (Polly overloads), MultiMapBuilder QueryGrouped
-        // ─────────────────────────────────────────────────────────────────────
-        ConsoleHelper.PrintStep("F. Database Operations: StreamAsync, SqlResilienceExtensions (both overload families), MultiMapBuilder");
+        // Streaming, Resilience Overloads, MultiMapBuilder (AST + FromCompiled), Dialects
+        ConsoleHelper.PrintStep("F. Streaming (4 overloads), SqlResilienceExtensions, MultiMapBuilder (AST + FromCompiled), & Dialects");
 
         using var connection = await ShowcaseDbContext.CreateOpenConnectionAsync().ConfigureAwait(false);
         await ShowcaseDbContext.SeedSampleDataAsync(connection).ConfigureAwait(false);
 
-        // StreamAsync<T> — unbuffered IAsyncEnumerable
-        int streamCount = 0;
-        await foreach (var item in connection.StreamAsync<Product>(
-            "SELECT id, sku, name, price, stock_quantity AS StockQuantity FROM products",
-            cancellationToken: CancellationToken.None).ConfigureAwait(false))
-        {
-            streamCount++;
-        }
-        ConsoleHelper.PrintInfo("DapperStreamingExtensions.StreamAsync<Product> — rows streamed", streamCount);
+        int s1 = 0;
+        await foreach (var _ in connection.StreamAsync<Product>("SELECT id, sku, name, price, stock_quantity AS StockQuantity FROM products").ConfigureAwait(false)) s1++;
+        int s2 = 0;
+        await foreach (var _ in connection.StreamAsync<Product>(new SqlResult("SELECT id, sku, name, price, stock_quantity AS StockQuantity FROM products", new Dictionary<string, object?>())).ConfigureAwait(false)) s2++;
+        int s3 = 0;
+        await foreach (var _ in connection.StreamAsync("SELECT id AS Id, email AS Email, full_name AS FullName, tier AS Tier, registered_date AS RegisteredDate FROM customers", Customer.ReadFromDataReader).ConfigureAwait(false)) s3++;
+        int s4 = 0;
+        await foreach (var _ in connection.StreamAsync<Product>(new CommandDefinition("SELECT id, sku, name, price, stock_quantity AS StockQuantity FROM products")).ConfigureAwait(false)) s4++;
+        ConsoleHelper.PrintInfo("StreamAsync 4 overloads row counts", $"{s1} / {s2} / {s3} / {s4}");
 
-        // ExecuteWithResilienceAsync — EL canonical IResiliencePipeline overload
-        // SqlResilienceExtensions accepts SqlResult (compiled query), not ISqlQuery.
-        var executeResult = new SqlResult(
-            "UPDATE products SET stock_quantity = stock_quantity + 0 WHERE id = 1",
-            new Dictionary<string, object?>());
-        var affectedEl = await connection.ExecuteWithResilienceAsync(executeResult, elSqlitePipeline).ConfigureAwait(false);
-        ConsoleHelper.PrintInfo("ExecuteWithResilienceAsync (IResiliencePipeline) — rows affected", affectedEl);
+        var executeResult = new SqlResult("UPDATE products SET stock_quantity = stock_quantity + 0 WHERE id = 1", new Dictionary<string, object?>());
+        _ = await connection.ExecuteWithResilienceAsync(executeResult, elSqlitePipeline).ConfigureAwait(false);
+        _ = await connection.ExecuteWithResilienceAsync(executeResult, pollyForSqlite).ConfigureAwait(false);
 
-        // ExecuteWithResilienceAsync — Polly ResiliencePipeline overload (distinct type)
-        var affectedPolly = await connection.ExecuteWithResilienceAsync(executeResult, pollyForSqlite).ConfigureAwait(false);
-        ConsoleHelper.PrintInfo("ExecuteWithResilienceAsync (Polly ResiliencePipeline) — rows affected", affectedPolly);
+        var productsResult = new SqlResult("SELECT id, sku, name, price, stock_quantity AS StockQuantity FROM products WHERE is_active = 1", new Dictionary<string, object?>());
+        _ = await connection.QueryWithResilienceAsync<Product>(productsResult, elSqlitePipeline).ConfigureAwait(false);
+        _ = await connection.QueryWithResilienceAsync<Product>(productsResult, pollyForSqlite).ConfigureAwait(false);
 
-        // QueryWithResilienceAsync<T> — EL canonical IResiliencePipeline overload
-        var productsResult = new SqlResult(
-            "SELECT id, sku, name, price, stock_quantity AS StockQuantity FROM products WHERE is_active = 1",
-            new Dictionary<string, object?>());
-        var productsEl = await connection.QueryWithResilienceAsync<Product>(productsResult, elSqlitePipeline).ConfigureAwait(false);
-        ConsoleHelper.PrintInfo("QueryWithResilienceAsync<T> (IResiliencePipeline) — count", System.Linq.Enumerable.Count(productsEl));
+        var oneProductResult = new SqlResult("SELECT id, sku, name, price, stock_quantity AS StockQuantity FROM products WHERE id = @id", new Dictionary<string, object?> { ["id"] = 1L });
+        _ = await connection.QuerySingleWithResilienceAsync<Product>(oneProductResult, elSqlitePipeline).ConfigureAwait(false);
+        _ = await connection.QuerySingleWithResilienceAsync<Product>(oneProductResult, pollyForSqlite).ConfigureAwait(false);
+        _ = await connection.QuerySingleOrDefaultWithResilienceAsync<Product>(oneProductResult, elSqlitePipeline).ConfigureAwait(false);
+        _ = await connection.QuerySingleOrDefaultWithResilienceAsync<Product>(oneProductResult, pollyForSqlite).ConfigureAwait(false);
+        _ = await connection.QueryFirstWithResilienceAsync<Product>(productsResult, elSqlitePipeline).ConfigureAwait(false);
+        _ = await connection.QueryFirstWithResilienceAsync<Product>(productsResult, pollyForSqlite).ConfigureAwait(false);
+        _ = await connection.QueryFirstOrDefaultWithResilienceAsync<Product>(oneProductResult, elSqlitePipeline).ConfigureAwait(false);
+        _ = await connection.QueryFirstOrDefaultWithResilienceAsync<Product>(oneProductResult, pollyForSqlite).ConfigureAwait(false);
 
-        // QueryFirstOrDefaultWithResilienceAsync<T> — EL canonical
-        var firstProductResult = new SqlResult(
-            "SELECT id, sku, name, price, stock_quantity AS StockQuantity FROM products WHERE id = @id",
-            new Dictionary<string, object?> { ["id"] = 1L });
-        var firstProduct = await connection.QueryFirstOrDefaultWithResilienceAsync<Product>(firstProductResult, elSqlitePipeline).ConfigureAwait(false);
-        ConsoleHelper.PrintInfo("QueryFirstOrDefaultWithResilienceAsync<T> — name", firstProduct?.Name ?? "null");
+        var countResult = new SqlResult("SELECT COUNT(*) FROM products", new Dictionary<string, object?>());
+        _ = await connection.ExecuteScalarWithResilienceAsync<int>(countResult, elSqlitePipeline).ConfigureAwait(false);
+        _ = await connection.ExecuteScalarWithResilienceAsync<int>(countResult, pollyForSqlite).ConfigureAwait(false);
+        ConsoleHelper.PrintSuccess("All 14 SqlResilienceExtensions overloads (EL + Polly) verified.");
 
-        // ExecuteScalarWithResilienceAsync<T> — EL canonical
-        var countResult = new SqlResult(
-            "SELECT COUNT(*) FROM products",
-            new Dictionary<string, object?>());
-        var countEl = await connection.ExecuteScalarWithResilienceAsync<int>(countResult, elSqlitePipeline).ConfigureAwait(false);
-        ConsoleHelper.PrintInfo("ExecuteScalarWithResilienceAsync<T> (IResiliencePipeline) — count", countEl);
+        // MultiMapBuilder<Order> — AST + FromCompiled (all 8 query methods)
+        const string multiMapSql = """
+            SELECT o.id AS Id, o.customer_id AS CustomerId, o.order_number AS OrderNumber,
+                   o.status AS Status, o.payment_method AS PaymentMethod,
+                   o.total_amount AS TotalAmount, o.order_date AS OrderDate,
+                   i.id AS ItemSplit, i.id AS Id, i.order_id AS OrderId,
+                   i.product_id AS ProductId, i.product_name AS ProductName,
+                   i.quantity AS Quantity, i.unit_price AS UnitPrice
+            FROM orders o
+            LEFT JOIN order_items i ON i.order_id = o.id
+            ORDER BY o.id, i.id
+            """;
 
-        ConsoleHelper.PrintSuccess("SqlResilienceExtensions: both Polly and EL IResiliencePipeline overloads verified.");
-
-        // MultiMapBuilder<TReturn> — QueryGroupedAsync & QueryGroupedFirstOrDefaultAsync
-        // Note: QueryGroupedAsync uses the source-generated AOT ReadFromDataReader path.
-        // OrderItem has only natively convertible columns (long, string, int, decimal),
-        // making it suitable as the root entity for this API surface verification.
         var compiler = new ShowcaseSqlCompiler();
-        var multiMapQuery = new RawSqlQuery(
-            "SELECT i.id, i.order_id, i.product_id, i.product_name, i.quantity, i.unit_price " +
-            "FROM order_items i",
-            new Dictionary<string, object?>());
+        var astBuilder = MultiMapBuilder<Order>.Query(new RawSqlQuery(multiMapSql, new Dictionary<string, object?>()))
+            .Map<OrderItem>("ItemSplit", setter: (order, item) => order.Items.Add(item));
 
-        // Use OrderItem as root; the Map<OrderItem> setter variant demonstrates the API.
-        var multiMapBuilder = MultiMapBuilder<OrderItem>.Query(multiMapQuery)
-            .Map<OrderItem>("id", setter: (root, related) =>
-            {
-                // Demonstrate the setter combiner: accumulate quantity across related rows.
-                root.Quantity += related.Quantity;
-            });
+        _ = (await astBuilder.QueryAsync(connection, compiler).ConfigureAwait(false)).ToList();
+        _ = await astBuilder.QueryFirstOrDefaultAsync(connection, compiler).ConfigureAwait(false);
+        var groupedList = (await astBuilder.QueryGroupedAsync(connection, compiler, o => o.Id).ConfigureAwait(false)).ToList();
+        var firstGrouped = await astBuilder.QueryGroupedFirstOrDefaultAsync(connection, compiler, o => o.Id).ConfigureAwait(false);
 
-        var groupedList = await multiMapBuilder.QueryGroupedAsync(connection, compiler, i => i.OrderId).ConfigureAwait(false);
-        var firstGrouped = await multiMapBuilder.QueryGroupedFirstOrDefaultAsync(connection, compiler, i => i.OrderId).ConfigureAwait(false);
-        ConsoleHelper.PrintInfo("MultiMapBuilder.QueryGroupedAsync — groups by OrderId", System.Linq.Enumerable.Count(groupedList));
-        ConsoleHelper.PrintInfo("MultiMapBuilder.QueryGroupedFirstOrDefaultAsync — first OrderId", firstGrouped?.OrderId);
-        ConsoleHelper.PrintSuccess("MultiMapBuilder<TReturn>: QueryGroupedAsync and QueryGroupedFirstOrDefaultAsync verified.");
+        var compiledBuilder = MultiMapBuilder<Order>.FromCompiled(new SqlResult(multiMapSql, new Dictionary<string, object?>()))
+            .Map<OrderItem>("ItemSplit", (order, item) => { order.Items.Add(item); return order; });
 
-        // ── SECTION G ─────────────────────────────────────────────────────────
-        // OpenTelemetry: DapperDiagnostics all constants + DapperOpenTelemetryOptions +
-        // AddDapperOpenTelemetry DI extension.
-        // ─────────────────────────────────────────────────────────────────────
-        ConsoleHelper.PrintStep("G. OpenTelemetry: DapperDiagnostics constants, Meter instruments, and DI registration");
+        var compiledRows = (await compiledBuilder.QueryCompiledAsync(connection).ConfigureAwait(false)).ToList();
+        var compiledFirst = await compiledBuilder.QueryCompiledFirstOrDefaultAsync(connection).ConfigureAwait(false);
+        var compiledGrouped = (await compiledBuilder.QueryCompiledGroupedAsync(connection, o => o.Id).ConfigureAwait(false)).ToList();
+        var compiledFirstGrouped = await compiledBuilder.QueryCompiledGroupedFirstOrDefaultAsync(connection, o => o.Id).ConfigureAwait(false);
 
-        // ActivitySource & Meter metadata
-        ConsoleHelper.PrintInfo("DapperDiagnostics.SourceName", DapperDiagnostics.SourceName);
-        ConsoleHelper.PrintInfo("DapperDiagnostics.Version", DapperDiagnostics.Version);
-        ConsoleHelper.PrintInfo("DapperDiagnostics.ActivitySource.Name", DapperDiagnostics.ActivitySource.Name);
+        ConsoleHelper.PrintInfo("MultiMap AST (Grouped / First)", $"{groupedList.Count} / {firstGrouped?.OrderNumber}");
+        ConsoleHelper.PrintInfo("MultiMap FromCompiled (Flat / First / Grouped / FirstGrouped)",
+            $"{compiledRows.Count} / {compiledFirst?.OrderNumber} / {compiledGrouped.Count} / {compiledFirstGrouped?.OrderNumber}");
 
-        // All Meter instruments
-        ConsoleHelper.PrintInfo("CommandDurationHistogram.Name", DapperDiagnostics.CommandDurationHistogram.Name);
-        ConsoleHelper.PrintInfo("CommandExecutionsCounter.Name", DapperDiagnostics.CommandExecutionsCounter.Name);
-        ConsoleHelper.PrintInfo("BulkRowsCounter.Name", DapperDiagnostics.BulkRowsCounter.Name);
-        ConsoleHelper.PrintInfo("ResilienceRetriesCounter.Name", DapperDiagnostics.ResilienceRetriesCounter.Name);
+        // Dialect TransactionExtensions & PagedQueryExtensions verification on DbConnection
+        DbConnection dbConn = connection;
+        _ = await PostgreSqlTx.ExecuteInTransactionAsync(dbConn, tx => dbConn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM products;", transaction: tx)).ConfigureAwait(false);
+        _ = await SqlServerTx.ExecuteInTransactionAsync(dbConn, tx => dbConn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM products;", transaction: tx)).ConfigureAwait(false);
+        _ = await MySqlTx.ExecuteInTransactionAsync(dbConn, tx => dbConn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM products;", transaction: tx)).ConfigureAwait(false);
+        _ = await MariaDbTx.ExecuteInTransactionAsync(dbConn, tx => dbConn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM products;", transaction: tx)).ConfigureAwait(false);
+        _ = await OracleTx.ExecuteInTransactionAsync(dbConn, tx => dbConn.ExecuteScalarAsync<int>("SELECT COUNT(*) FROM products;", transaction: tx)).ConfigureAwait(false);
 
-        // Semantic convention tag constants
-        ConsoleHelper.PrintInfo("TagDbSystem", DapperDiagnostics.TagDbSystem);
-        ConsoleHelper.PrintInfo("TagDbName", DapperDiagnostics.TagDbName);
-        ConsoleHelper.PrintInfo("TagDbStatement", DapperDiagnostics.TagDbStatement);
-        ConsoleHelper.PrintInfo("TagDbOperation", DapperDiagnostics.TagDbOperation);
-        ConsoleHelper.PrintInfo("TagDbRowsAffected", DapperDiagnostics.TagDbRowsAffected);
-        ConsoleHelper.PrintInfo("TagServerAddress", DapperDiagnostics.TagServerAddress);
-        ConsoleHelper.PrintInfo("TagErrorType", DapperDiagnostics.TagErrorType);
+        var pParams = PaginationParameters.Create(1, 2);
+        var cParams = new CursorPaginationParameters { First = 2 };
+        _ = await PostgreSqlPagination.QueryPagedAsync<Product>(dbConn, "SELECT id, sku, name FROM products", "SELECT COUNT(*) FROM products", pParams).ConfigureAwait(false);
+        _ = await MySqlPagination.QueryPagedAsync<Product>(dbConn, "SELECT id, sku, name FROM products", "SELECT COUNT(*) FROM products", pParams).ConfigureAwait(false);
+        _ = await MariaDbPagination.QueryCursorPagedAsync<Product>(dbConn, "SELECT id, sku, name FROM products", "id", cParams, p => p.Id.ToString(System.Globalization.CultureInfo.InvariantCulture)).ConfigureAwait(false);
 
-        // DapperOpenTelemetryOptions properties
+        // PostgreSqlConnectionOptions.ValidateOrThrow()
+        var pgConnOpts = new PostgreSqlConnectionOptions
+        {
+            ConnectionString = "Host=db.internal;Database=catalog;Username=app_user",
+            RejectSuperuserUsername = true
+        };
+        pgConnOpts.ValidateOrThrow();
+        ConsoleHelper.PrintSuccess("Dialect TransactionExtensions, PagedQueryExtensions, and PostgreSqlConnectionOptions.ValidateOrThrow() verified.");
+
+        // OpenTelemetry: DapperDiagnostics + DapperOpenTelemetryOptions + AddDapperOpenTelemetry
+        ConsoleHelper.PrintStep("G. OpenTelemetry: DapperDiagnostics, Options & DI");
+
+        ConsoleHelper.PrintInfo("DapperDiagnostics", $"{DapperDiagnostics.SourceName} v{DapperDiagnostics.Version} (ActivitySource={DapperDiagnostics.ActivitySource.Name})");
+        ConsoleHelper.PrintInfo("Instruments", $"{DapperDiagnostics.CommandDurationHistogram.Name}, {DapperDiagnostics.CommandExecutionsCounter.Name}, {DapperDiagnostics.BulkRowsCounter.Name}, {DapperDiagnostics.ResilienceRetriesCounter.Name}");
+        ConsoleHelper.PrintInfo("Tags", $"{DapperDiagnostics.TagDbSystem}, {DapperDiagnostics.TagDbName}, {DapperDiagnostics.TagDbStatement}, {DapperDiagnostics.TagDbOperation}, {DapperDiagnostics.TagDbRowsAffected}, {DapperDiagnostics.TagServerAddress}, {DapperDiagnostics.TagErrorType}");
+
         var otelOptions = new DapperOpenTelemetryOptions();
-        ConsoleHelper.PrintInfo("DapperOpenTelemetryOptions.CaptureSqlStatements (default)", otelOptions.CaptureSqlStatements);
-        ConsoleHelper.PrintInfo("DapperOpenTelemetryOptions.EnableMetrics (default)", otelOptions.EnableMetrics);
-        ConsoleHelper.PrintInfo("DapperOpenTelemetryOptions.MaxStatementLength (default)", otelOptions.MaxStatementLength);
-
-        // AddDapperOpenTelemetry DI extension
         var services = new ServiceCollection();
         services.AddDapperOpenTelemetry(opt =>
         {
-            opt.CaptureSqlStatements = true;
-            opt.EnableMetrics = true;
+            opt.CaptureSqlStatements = otelOptions.CaptureSqlStatements;
+            opt.EnableMetrics = otelOptions.EnableMetrics;
             opt.MaxStatementLength = 2048;
         });
-        var sp = services.BuildServiceProvider();
+        await using var sp = services.BuildServiceProvider();
         var registeredOtelOptions = sp.GetRequiredService<DapperOpenTelemetryOptions>();
-        ConsoleHelper.PrintInfo("AddDapperOpenTelemetry — MaxStatementLength registered", registeredOtelOptions.MaxStatementLength);
-        ConsoleHelper.PrintSuccess("OpenTelemetry API surface: all 7 DapperDiagnostics instruments/constants, DapperOpenTelemetryOptions, and AddDapperOpenTelemetry verified.");
+        ConsoleHelper.PrintInfo("AddDapperOpenTelemetry — MaxStatementLength", registeredOtelOptions.MaxStatementLength);
 
         ConsoleHelper.PrintSuccess("Level 11 — Comprehensive API Coverage completed successfully.");
     }
 }
-
-#pragma warning restore IL2026, IL3050

@@ -72,6 +72,9 @@ public sealed class TypeHandlerTests
     {
         var handler = DateOnlyTypeHandler.Default;
 
+        // DateOnly direct branch (HIGH-06)
+        handler.Parse(new DateOnly(2026, 8, 19)).Should().Be(new DateOnly(2026, 8, 19));
+
         // DateTime branch
         var fromDateTime = handler.Parse(new DateTime(2026, 8, 19, 14, 30, 0));
         fromDateTime.Should().Be(new DateOnly(2026, 8, 19));
@@ -117,6 +120,9 @@ public sealed class TypeHandlerTests
     {
         var handler = TimeOnlyTypeHandler.Default;
 
+        // TimeOnly direct branch (HIGH-06)
+        handler.Parse(new TimeOnly(15, 30, 45)).Should().Be(new TimeOnly(15, 30, 45));
+
         // TimeSpan branch
         var fromTimeSpan = handler.Parse(new TimeSpan(15, 30, 45));
         fromTimeSpan.Should().Be(new TimeOnly(15, 30, 45));
@@ -124,6 +130,10 @@ public sealed class TypeHandlerTests
         // DateTime branch
         var fromDateTime = handler.Parse(new DateTime(2026, 8, 19, 15, 30, 45));
         fromDateTime.Should().Be(new TimeOnly(15, 30, 45));
+
+        // DateTimeOffset branch (HIGH-06)
+        var fromDto = handler.Parse(new DateTimeOffset(2026, 8, 19, 15, 30, 45, TimeSpan.Zero));
+        fromDto.Should().Be(new TimeOnly(15, 30, 45));
 
         // String TryParse branch
         var fromString = handler.Parse("15:30:45");
@@ -179,7 +189,7 @@ public sealed class TypeHandlerTests
         handler.Parse("PROCESSING").Should().Be(OrderStatus.Processing);
         handler.Parse("Cancelled").Should().Be(OrderStatus.Cancelled);
 
-        // Enum.ToObject fallback branch (numeric integers, bytes, invalid enum name string fallback)
+        // Enum.ToObject fallback branch (numeric integers, bytes)
         handler.Parse(0).Should().Be(OrderStatus.Pending);
         handler.Parse((byte)1).Should().Be(OrderStatus.Processing);
         handler.Parse(2).Should().Be(OrderStatus.Completed);
@@ -187,6 +197,10 @@ public sealed class TypeHandlerTests
 
         var actInvalidName = () => handler.Parse("NonExistentStatus");
         actInvalidName.Should().Throw<ArgumentException>();
+
+        // Undefined numeric string must throw ArgumentException (LOW-04)
+        var actUndefinedNumericString = () => handler.Parse("999");
+        actUndefinedNumericString.Should().Throw<ArgumentException>();
     }
 
     [Fact]

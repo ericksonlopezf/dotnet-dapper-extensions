@@ -7,9 +7,6 @@ using EricksonLopez.DapperExtensions.Showcase.Models;
 
 namespace EricksonLopez.DapperExtensions.Showcase.Infrastructure;
 
-/// <summary>
-/// Custom Dapper TypeHandler for Money value objects.
-/// </summary>
 public sealed class MoneyTypeHandler : SqlMapper.TypeHandler<Money>
 {
     public static readonly MoneyTypeHandler Default = new();

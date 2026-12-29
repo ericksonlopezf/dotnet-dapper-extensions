@@ -64,7 +64,7 @@ Infrastructure
 1. Add `EricksonLopez.Resilience.Abstractions` and `EricksonLopez.Resilience.Polly` as dependencies of `EricksonLopez.DapperExtensions`.
 2. Add `IResiliencePipeline`-based canonical overloads to `SqlResilienceExtensions` and `SavepointResilienceExtensions`.
 3. Add `IResiliencePipeline`-returning factory methods (`StandardPipeline`, `AggressivePipeline`, `ConservativePipeline`, `ForSqlServerPipeline`, etc.) to `SqlResilienceDefaults`.
-4. Retain complementary `Polly.ResiliencePipeline`-accepting overloads without deprecation (`[Obsolete]`), enabling seamless integration for consumers using Polly v8 directly while establishing `IResiliencePipeline` as the primary ecosystem contract (in accordance with ADR-005 zero-obsolete policy).
+4. Retain complementary `Polly.ResiliencePipeline`-accepting overloads without deprecation (`[Obsolete]`), supporting consumers using Polly v8 directly while establishing `IResiliencePipeline` as the primary ecosystem contract (in accordance with ADR-005 zero-obsolete policy).
 
 The `ISqlTransientErrorDetector` interface remains the DapperExtensions classification concern — it classifies the
 database-specific error context. `EricksonLopez.Resilience` decides and orchestrates the retry/circuit-breaker policy.
@@ -72,7 +72,7 @@ database-specific error context. `EricksonLopez.Resilience` decides and orchestr
 ### IUnitOfWork / ITransactionManager
 5. `IUnitOfWork` in `EricksonLopez.DapperExtensions.UnitOfWork` remains the Application-layer unit-of-work contract for Dapper-based persistence.
 6. `ITransactionManager` in `EricksonLopez.Transaction.Abstractions` remains the Infrastructure-layer ambient coordinator.
-7. A formal dependency of DapperExtensions on `EricksonLopez.Transaction.Abstractions` is **not added** in this ADR because `EricksonLopez.Transaction.Abstractions` currently targets `net10.0` only while DapperExtensions multi-targets `net8.0;net9.0;net10.0`. When `Transaction.Abstractions` extends its target frameworks, an `ITransactionContext → IUnitOfWork` adapter extension should be added to `EricksonLopez.DapperExtensions.DependencyInjection`.
+7. A formal dependency of DapperExtensions on `EricksonLopez.Transaction.Abstractions` is **not added** in this ADR to keep the core persistence package free of ambient transaction-coordinator dependencies across the pure `net10.0` runtime boundary. An `ITransactionContext → IUnitOfWork` adapter extension may be introduced separately as a dedicated bridge package if needed.
 8. The separation is formalized and documented in `IUnitOfWork.cs` XML documentation, referencing `ITransactionManager` as the infrastructure-level coordinator.
 
 ## Consequences
@@ -88,7 +88,7 @@ database-specific error context. `EricksonLopez.Resilience` decides and orchestr
 
 ### Neutral
 - All existing tests using `ResiliencePipeline` (Polly) continue to compile and run (soft deprecation).
-- `ITransactionContext → IUnitOfWork` adapter deferred to a future release pending multi-target alignment.
+- Both `EricksonLopez.Transaction.Abstractions` and `EricksonLopez.DapperExtensions` standardize on the pure `net10.0` LTS runtime baseline while maintaining explicit architectural separation between explicit ADO.NET `IUnitOfWork` lifecycles and ambient `ITransactionContext` coordination.
 
 ## Canonical API — Migration Guide
 

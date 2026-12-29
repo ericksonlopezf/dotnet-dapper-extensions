@@ -1,5 +1,6 @@
 // Copyright © Erickson Lopez. MIT License.
 using System;
+using System.Linq;
 using AwesomeAssertions;
 using EricksonLopez.DapperExtensions.Sqlite.Bulk;
 using Xunit;
@@ -129,7 +130,7 @@ public sealed class BulkBuilderTests
     }
 
     [Fact]
-    public void Count_ReflectsNumberOfItems()
+    public void Count_ConstructedWithItems_ReflectsNumberOfItems()
     {
         var products = new[]
         {
@@ -151,5 +152,118 @@ public sealed class BulkBuilderTests
         System.Collections.Generic.IEnumerable<Product> items = null!;
         var act = () => BulkBuilder.From(items);
         act.Should().Throw<ArgumentNullException>().WithParameterName("items");
+    }
+
+    [Fact]
+    public void Build_WithSchemaQualifiedTableAndEmbeddedQuotes_EscapesIdentifiersProperly()
+    {
+        var products = new[] { new Product(1, "Widget", 9.99m) };
+
+        var (sql, _) = BulkBuilder.From(products)
+            .Table("main.prod\"ucts")
+            .Column("col\"id", p => p.Id)
+            .Build();
+
+        sql.Should().Be("INSERT INTO \"main\".\"prod\"\"ucts\" (\"col\"\"id\") VALUES (@p0_0)");
+    }
+
+    [Fact]
+    public void Table_And_Column_WithNullCharacter_ThrowsArgumentException()
+    {
+        var products = new[] { new Product(1, "Widget", 9.99m) };
+        var builder = BulkBuilder.From(products);
+
+        var actTable = () => builder.Table("products\0evil");
+        actTable.Should().Throw<ArgumentException>().WithParameterName("tableName");
+
+        var actCol = () => builder.Column("id\0evil", p => p.Id);
+        actCol.Should().Throw<ArgumentException>().WithParameterName("columnName");
+    }
+
+    [Fact]
+    public void BuildBatches_WithCustomBatchSize_ChunksItemsAndResetsParameterIndicesPerBatch()
+    {
+        var products = new[]
+        {
+            new Product(1, "A", 1m),
+            new Product(2, "B", 2m),
+            new Product(3, "C", 3m),
+            new Product(4, "D", 4m),
+            new Product(5, "E", 5m)
+        };
+
+        var batches = BulkBuilder.From(products)
+            .Table("products")
+            .Column("id", p => p.Id)
+            .Column("name", p => p.Name)
+            .BatchSize(2)
+            .BuildBatches();
+
+        batches.Should().HaveCount(3);
+        batches[0].Sql.Should().Be("INSERT INTO \"products\" (\"id\", \"name\") VALUES (@p0_0, @p0_1), (@p1_0, @p1_1)");
+        batches[1].Sql.Should().Be("INSERT INTO \"products\" (\"id\", \"name\") VALUES (@p0_0, @p0_1), (@p1_0, @p1_1)");
+        batches[2].Sql.Should().Be("INSERT INTO \"products\" (\"id\", \"name\") VALUES (@p0_0, @p0_1)");
+        batches[2].Parameters.Get<int>("p0_0").Should().Be(5);
+    }
+
+    [Fact]
+    public async System.Threading.Tasks.Task BatchSize_Invalid_ThrowsArgumentOutOfRangeException_And_Build_ExecutesBatchesWhenThresholdExceeded()
+    {
+        var products = Enumerable.Range(1, 5)
+            .Select(i => new Product(i, "Item", 1m))
+            .ToList();
+
+        var builder = BulkBuilder.From(products)
+            .Table("products")
+            .Column("id", p => p.Id)
+            .Column("name", p => p.Name)
+            .Column("price", p => p.Price);
+
+        var actZero = () => builder.BatchSize(0);
+        actZero.Should().Throw<ArgumentOutOfRangeException>();
+
+        var (sql, parameters) = builder.BatchSize(2).Build();
+        sql.Should().NotBeNull();
+        parameters.Should().NotBeNull();
+
+        await using var conn = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=:memory:");
+        await conn.OpenAsync();
+        await Dapper.SqlMapper.ExecuteAsync(conn, "CREATE TABLE products (id INT, name TEXT, price REAL);");
+
+        int inserted = await conn.BulkInsertAsync(sql, parameters);
+        inserted.Should().Be(5);
+    }
+
+    [Fact]
+    public void BulkBuilder_ValidationDuplicateNormalizedColumnsEscapedQuotesAndBuildBatchesGuards_ThrowExpected()
+    {
+        var item = new[] { new Product(1, "A", 1m) };
+        var b = BulkBuilder.From(item);
+
+        ((Action)(() => b.Table("a.b.c"))).Should().Throw<ArgumentException>().WithParameterName("tableName");
+        ((Action)(() => b.Table("a. "))).Should().Throw<ArgumentException>().WithParameterName("tableName");
+
+        b.Column("\"id\"", x => x.Id);
+        ((Action)(() => b.Column("ID", x => x.Id))).Should().Throw<ArgumentException>().WithMessage("*already been mapped*");
+
+        var (qSql, _) = BulkBuilder.From(item).Table("\"main.db\".\"p\"\"1\"").Column("a", x => x.Id).Build();
+        qSql.Should().Be("INSERT INTO \"main.db\".\"p\"\"1\" (\"a\") VALUES (@p0_0)");
+
+        ((Action)(() => BulkBuilder.From(item).Table("schema."))).Should().Throw<ArgumentException>().WithParameterName("tableName");
+        ((Action)(() => BulkBuilder.From(item).Table(".tbl"))).Should().Throw<ArgumentException>().WithParameterName("tableName");
+        ((Action)(() => b.Table("tbl\0x"))).Should().Throw<ArgumentException>().WithMessage("*null characters*");
+        ((Action)(() => b.Column("col\0x", x => x.Id))).Should().Throw<ArgumentException>().WithMessage("*null characters*");
+
+        var exactTwo = new[] { item[0], item[0] };
+        var (exactSql, exactParams) = BulkBuilder.From(exactTwo).Table("t").Column("id", x => x.Id).BatchSize(2).Build();
+        exactSql.Should().NotBeNull();
+        BulkExtensions.BatchedParametersRegistry.TryGetValue(exactParams!, out _).Should().BeFalse();
+
+        var four = new[] { item[0], item[0], item[0], item[0] };
+        BulkBuilder.From(four).Table("t").Column("id", x => x.Id).BatchSize(2).BuildBatches().Should().HaveCount(2);
+
+        ((Action)(() => BulkBuilder.From(item).BuildBatches())).Should().Throw<InvalidOperationException>().WithMessage("*Table name*");
+        ((Action)(() => BulkBuilder.From(item).Table("t").BuildBatches())).Should().Throw<InvalidOperationException>().WithMessage("*column*");
+        BulkBuilder.From(Array.Empty<Product>()).Table("t").Column("id", x => x.Id).BuildBatches().Should().BeEmpty();
     }
 }

@@ -1,12 +1,12 @@
 <Project Sdk="Microsoft.NET.Sdk">
 
   <PropertyGroup>
-    <TargetFrameworks>net8.0;net9.0;net10.0</TargetFrameworks>
+    <TargetFramework>net10.0</TargetFramework>
     <AssemblyName>EricksonLopez.DapperExtensions.HealthChecks</AssemblyName>
     <RootNamespace>EricksonLopez.DapperExtensions.HealthChecks</RootNamespace>
     <PackageId>EricksonLopez.DapperExtensions.HealthChecks</PackageId>
     <Description>Database connectivity health checks for EricksonLopez.DapperExtensions across relational providers.</Description>
-    <PackageTags>$(CommonPackageTags);health-checks;diagnostics;monitoring;aspnet-core</PackageTags>
+    <PackageTags>$(CommonPackageTags);dapper;health-checks;diagnostics;monitoring;database;dapper-extensions;readiness</PackageTags>
     <IsPackable>true</IsPackable>
   </PropertyGroup>
 

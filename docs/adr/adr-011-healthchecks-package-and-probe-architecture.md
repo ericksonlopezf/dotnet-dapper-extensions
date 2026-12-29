@@ -19,3 +19,5 @@ ASP.NET Core health check endpoints (`/healthz`, `/ready`) require reliable prob
 ## Consequences
 - Clean separation between core data access and ASP.NET Core diagnostic infrastructure.
 - Zero-overhead readiness verification for cloud-native containers and Kubernetes liveness/readiness probes.
+
+> **PostgreSQL Guidance:** For PostgreSQL (`Npgsql`) deployments, native `AspNetCore.HealthChecks.NpgSql` (`NpgSqlHealthCheck`) can be used directly when PostgreSQL-specific probe semantics are preferred. `EricksonLopez.DapperExtensions.HealthChecks` remains active for multi-dialect probes (`SqlServer`, `MySql`, `MariaDb`, `Oracle`, `Sqlite`).

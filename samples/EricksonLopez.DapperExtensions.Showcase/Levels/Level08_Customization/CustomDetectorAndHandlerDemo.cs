@@ -8,11 +8,12 @@ using EricksonLopez.DapperExtensions.Showcase.Models;
 
 namespace EricksonLopez.DapperExtensions.Showcase.Levels.Level08_Customization;
 
-/// <summary>
-/// Level 8 — Customization: Custom implementations of ISqlTransientErrorDetector, TypeHandlers, and IDataReaderMapper.
-/// </summary>
-public static class CustomDetectorAndHandlerDemo
+public sealed class CustomDetectorAndHandlerDemo : ILevel
 {
+    public int LevelNumber => 8;
+    public string Title => "Customization & Seam Replacement";
+    Task ILevel.RunAsync() => RunAsync();
+
     public static async Task RunAsync()
     {
         ConsoleHelper.PrintHeader(8, "Customization", "Custom implementations of ISqlTransientErrorDetector, TypeHandlers, and AOT Mappers");

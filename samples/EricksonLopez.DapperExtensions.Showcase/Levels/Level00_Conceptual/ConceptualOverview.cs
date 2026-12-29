@@ -5,11 +5,12 @@ using EricksonLopez.DapperExtensions.Showcase.Infrastructure;
 
 namespace EricksonLopez.DapperExtensions.Showcase.Levels.Level00_Conceptual;
 
-/// <summary>
-/// Level 0 — Conceptual: Philosophy, architecture, comparisons, and trade-offs.
-/// </summary>
-public static class ConceptualOverview
+public sealed class ConceptualOverview : ILevel
 {
+    public int LevelNumber => 0;
+    public string Title => "Conceptual Overview";
+    Task ILevel.RunAsync() => RunAsync();
+
     public static Task RunAsync()
     {
         ConsoleHelper.PrintHeader(0, "Conceptual Overview", "Core foundations, architectural philosophy, and comparison with the .NET ecosystem");

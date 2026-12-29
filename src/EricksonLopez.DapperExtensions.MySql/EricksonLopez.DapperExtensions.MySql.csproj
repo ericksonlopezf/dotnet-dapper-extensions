@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFrameworks>net8.0;net9.0;net10.0</TargetFrameworks>
+    <TargetFramework>net10.0</TargetFramework>
     <AssemblyName>EricksonLopez.DapperExtensions.MySql</AssemblyName>
     <RootNamespace>EricksonLopez.DapperExtensions.MySql</RootNamespace>
     <IsPackable>true</IsPackable>
@@ -18,5 +18,9 @@
     <ProjectReference Include="..\EricksonLopez.DapperExtensions\EricksonLopez.DapperExtensions.csproj" />
     <PackageReference Include="EricksonLopez.Pagination.Abstractions" />
     <PackageReference Include="EricksonLopez.Pagination" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="EricksonLopez.DapperExtensions.MySql.Tests" />
+    <EmbeddedResource Include="ILLink.Descriptors.xml" LogicalName="ILLink.Descriptors.xml" />
   </ItemGroup>
 </Project>

@@ -16,7 +16,11 @@ public sealed class DateOnlyTypeHandler : SqlMapper.TypeHandler<DateOnly>
     /// </summary>
     public static readonly DateOnlyTypeHandler Default = new();
 
-    /// <inheritdoc/>
+    /// <summary>
+    /// Assigns a <see cref="DateOnly"/> value to a database parameter as <see cref="DbType.Date"/>.
+    /// </summary>
+    /// <param name="parameter">The database parameter to configure.</param>
+    /// <param name="value">The <see cref="DateOnly"/> value to bind.</param>
     /// <exception cref="ArgumentNullException"><paramref name="parameter"/> is <see langword="null"/>.</exception>
     public override void SetValue(IDbDataParameter parameter, DateOnly value)
     {
@@ -25,14 +29,28 @@ public sealed class DateOnlyTypeHandler : SqlMapper.TypeHandler<DateOnly>
         parameter.Value = value.ToDateTime(TimeOnly.MinValue);
     }
 
-    /// <inheritdoc/>
+    /// <summary>
+    /// Parses a database column value into a <see cref="DateOnly"/> instance.
+    /// </summary>
+    /// <param name="value">The raw column value returned by the data reader.</param>
+    /// <returns>The parsed <see cref="DateOnly"/> value.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="value"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="value"/> is <see cref="DBNull"/>.</exception>
     public override DateOnly Parse(object value)
     {
+        ArgumentNullException.ThrowIfNull(value);
+        if (value is DBNull)
+        {
+            throw new ArgumentException("Cannot parse DBNull into non-nullable DateOnly.", nameof(value));
+        }
+
         return value switch
         {
+            DateOnly d => d,
             DateTime dt => DateOnly.FromDateTime(dt),
-            string s when DateOnly.TryParse(s, CultureInfo.InvariantCulture, out var parsed) => parsed,
             DateTimeOffset dto => DateOnly.FromDateTime(dto.DateTime),
+            string s when DateOnly.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.None, out var parsed) => parsed,
+            string s when DateTimeOffset.TryParse(s, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var dtoParsed) => DateOnly.FromDateTime(dtoParsed.DateTime),
             _ => DateOnly.FromDateTime(Convert.ToDateTime(value, CultureInfo.InvariantCulture))
         };
     }

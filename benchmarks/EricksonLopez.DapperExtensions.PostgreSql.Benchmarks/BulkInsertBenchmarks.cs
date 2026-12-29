@@ -12,7 +12,6 @@ using NpgsqlTypes;
 namespace EricksonLopez.DapperExtensions.PostgreSql.Benchmarks;
 
 [MemoryDiagnoser]
-[SimpleJob(warmupCount: 1, iterationCount: 3)]
 public class BulkInsertBenchmarks : IDisposable
 {
     private NpgsqlConnection _connection = null!;
@@ -45,18 +44,33 @@ public class BulkInsertBenchmarks : IDisposable
     }
 
     [IterationSetup]
-    public async Task CleanTable()
-        => await _connection.ExecuteAsync("TRUNCATE TABLE bench_products");
+    public void CleanTable()
+        => _connection.Execute("TRUNCATE TABLE bench_products");
 
-    [Benchmark(Baseline = true, Description = "Row-by-row INSERT")]
+    [Benchmark(Baseline = true, Description = "Row-by-row INSERT (auto-commit)")]
     public async Task RowByRowInsert()
     {
         foreach (var p in _products)
         {
             await _connection.ExecuteAsync(
                 "INSERT INTO bench_products (id, name, price) VALUES (@Id, @Name, @Price)",
-                new { p.Id, p.Name, p.Price });
+                p);
         }
+    }
+
+    [Benchmark(Description = "Row-by-row INSERT (single transaction)")]
+    public async Task RowByRowTransactionalInsert()
+    {
+        await using var tx = await _connection.BeginTransactionAsync();
+        foreach (var p in _products)
+        {
+            await _connection.ExecuteAsync(
+                "INSERT INTO bench_products (id, name, price) VALUES (@Id, @Name, @Price)",
+                p,
+                transaction: tx);
+        }
+
+        await tx.CommitAsync();
     }
 
     [Benchmark(Description = "UNNEST bulk INSERT")]

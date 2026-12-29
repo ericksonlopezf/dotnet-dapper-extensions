@@ -1,6 +1,6 @@
 <Project Sdk="Microsoft.NET.Sdk">
   <PropertyGroup>
-    <TargetFrameworks>net8.0;net9.0;net10.0</TargetFrameworks>
+    <TargetFramework>net10.0</TargetFramework>
     <AssemblyName>EricksonLopez.DapperExtensions.Oracle</AssemblyName>
     <RootNamespace>EricksonLopez.DapperExtensions.Oracle</RootNamespace>
     <IsPackable>true</IsPackable>
@@ -8,6 +8,8 @@
     <Description>High-performance Dapper extensions for Oracle Database. Bulk insert via INSERT ALL, paginated queries returning PagedList&lt;T&gt; with OFFSET FETCH NEXT, transaction helpers, and JSON type handler. Designed for enterprise .NET applications using Clean Architecture.</Description>
     <PackageTags>$(CommonPackageTags);oracle;odp-net;bulk-insert;upsert;pagination;json</PackageTags>
     <PackageReadmeFile>README.md</PackageReadmeFile>
+    <!-- EX-AOT-PARTIAL: IsAotCompatible=true and EnableTrimAnalyzer=true are inherited from Directory.Build.props;
+         Oracle.ManagedDataAccess.Core and Dapper unannotated fallback paths contain upstream reflection; OracleException.Number is preserved via ILLink.Descriptors.xml. -->
   </PropertyGroup>
 
   <ItemGroup>
@@ -18,5 +20,9 @@
     <ProjectReference Include="..\EricksonLopez.DapperExtensions\EricksonLopez.DapperExtensions.csproj" />
     <PackageReference Include="EricksonLopez.Pagination.Abstractions" />
     <PackageReference Include="EricksonLopez.Pagination" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="EricksonLopez.DapperExtensions.Oracle.Tests" />
+    <EmbeddedResource Include="ILLink.Descriptors.xml" LogicalName="ILLink.Descriptors.xml" />
   </ItemGroup>
 </Project>

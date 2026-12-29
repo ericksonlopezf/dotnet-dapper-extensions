@@ -2,9 +2,6 @@
 
 namespace EricksonLopez.DapperExtensions.Showcase.Models;
 
-/// <summary>
-/// Domain enumeration for order state lifecycle.
-/// </summary>
 public enum OrderStatus
 {
     Draft = 0,

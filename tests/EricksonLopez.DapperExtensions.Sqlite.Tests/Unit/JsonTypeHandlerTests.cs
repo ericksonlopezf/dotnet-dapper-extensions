@@ -82,7 +82,7 @@ public sealed class JsonTypeHandlerTests
     private sealed record RegisteredItem(string Code);
 
     [Fact]
-    public void RegisterJsonHandler_RegistersHandlerInSqlMapper()
+    public void RegisterJsonHandler_ValidType_RegistersHandlerInSqlMapper()
     {
         SqliteTypeHandlerRegistrar.RegisterJsonHandler<RegisteredItem>();
         using var connection = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=:memory:");
@@ -92,5 +92,29 @@ public sealed class JsonTypeHandlerTests
         parameters.Add("item", item);
         var json = connection.ExecuteScalar<string>("SELECT @item", parameters);
         json.Should().Contain("\"code\":\"TEST_CODE\"");
+    }
+
+    [Fact]
+    public void JsonTypeHandler_NullGuardsEmptyByteAndReadOnlyMemoryAndCharArray_WorkAsContracted()
+    {
+        var actNullInfo = () => new JsonTypeHandler<Metadata>(null!);
+        actNullInfo.Should().Throw<ArgumentNullException>().WithParameterName("jsonTypeInfo");
+
+        var actRegNull = () => SqliteTypeHandlerRegistrar.RegisterJsonHandler<Metadata>(null!);
+        actRegNull.Should().Throw<ArgumentNullException>().WithParameterName("jsonTypeInfo");
+
+        var actNullParam = () => _handler.SetValue(null!, new Metadata("dark", 1, true));
+        actNullParam.Should().Throw<ArgumentNullException>().WithParameterName("parameter");
+
+        _handler.Parse(Array.Empty<byte>()).Should().BeNull();
+        _handler.Parse(ReadOnlyMemory<byte>.Empty).Should().BeNull();
+        _handler.Parse("   ".ToCharArray()).Should().BeNull();
+        _handler.Parse("   ").Should().BeNull();
+        _handler.Parse(new Metadata("light", 2, false)).Should().Be(new Metadata("light", 2, false));
+
+        var validBytes = System.Text.Encoding.UTF8.GetBytes("{\"tag\":\"mem\",\"version\":3,\"isActive\":true}");
+        _handler.Parse(validBytes).Should().Be(new Metadata("mem", 3, true));
+        _handler.Parse(new ReadOnlyMemory<byte>(validBytes)).Should().Be(new Metadata("mem", 3, true));
+        _handler.Parse("{\"tag\":\"chars\",\"version\":4,\"isActive\":false}".ToCharArray()).Should().Be(new Metadata("chars", 4, false));
     }
 }

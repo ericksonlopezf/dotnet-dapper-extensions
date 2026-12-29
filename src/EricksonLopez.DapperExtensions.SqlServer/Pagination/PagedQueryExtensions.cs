@@ -1,11 +1,13 @@
 // Copyright © Erickson Lopez. MIT License.
 using System;
 using System.Data;
+using System.Globalization;
+using System.Text.RegularExpressions;
+using System.Threading;
 using System.Threading.Tasks;
 using Dapper;
 using EricksonLopez.Pagination;
 using EricksonLopez.Pagination.Abstractions;
-
 namespace EricksonLopez.DapperExtensions.SqlServer.Pagination;
 
 /// <summary>
@@ -13,20 +15,26 @@ namespace EricksonLopez.DapperExtensions.SqlServer.Pagination;
 /// </summary>
 public static class PagedQueryExtensions
 {
+    private static readonly Regex _segmentRegex = new(
+        @"\A(?:[a-zA-Z_][a-zA-Z0-9_]*|""[a-zA-Z_][a-zA-Z0-9_]*""|\[[a-zA-Z_][a-zA-Z0-9_]*\])\z",
+        RegexOptions.Compiled | RegexOptions.CultureInvariant,
+        TimeSpan.FromMilliseconds(250));
+
     /// <summary>
     /// Executes an offset-based paginated query using separate data and total count SQL statements.
     /// </summary>
-    /// <typeparam name="T">The entity type to map each result row to.</typeparam>
-    /// <param name="connection">The database connection to execute the query on.</param>
-    /// <param name="sql">The SQL statement to retrieve page data without pagination clauses.</param>
-    /// <param name="countSql">The SQL statement to calculate the total record count.</param>
-    /// <param name="pagination">The pagination parameters including page number and page size.</param>
-    /// <param name="param">The optional query parameters.</param>
-    /// <param name="transaction">The optional transaction to execute within.</param>
-    /// <param name="commandTimeout">The optional command timeout in seconds.</param>
-    /// <returns>A task representing the asynchronous operation. The task result contains a counted paged list of <typeparamref name="T"/> items.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="connection"/> is <see langword="null"/></exception>
-    /// <exception cref="ArgumentException"><paramref name="sql"/> or <paramref name="countSql"/> is empty or whitespace</exception>
+    /// <typeparam name="T">The item type projected by the query.</typeparam>
+    /// <param name="connection">The SQL Server connection on which to execute the query.</param>
+    /// <param name="sql">The base SELECT statement without an <c>OFFSET</c> or <c>FETCH NEXT</c> clause.</param>
+    /// <param name="countSql">The SQL query returning the total unpaged row count.</param>
+    /// <param name="pagination">The 1-based page index and page size parameters.</param>
+    /// <param name="param">Optional query parameters bound to both statements.</param>
+    /// <param name="transaction">An optional active transaction within which to execute the commands.</param>
+    /// <param name="commandTimeout">An optional command timeout in seconds.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests during the asynchronous operation.</param>
+    /// <returns>A <see cref="Task{TResult}"/> representing the asynchronous operation. The task result contains the counted paged list.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="connection"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="sql"/> or <paramref name="countSql"/> is null, empty, or whitespace.</exception>
     public static async Task<ICountedPagedList<T>> QueryPagedAsync<T>(
         this IDbConnection connection,
         string sql,
@@ -34,20 +42,35 @@ public static class PagedQueryExtensions
         PaginationParameters pagination,
         object? param = null,
         IDbTransaction? transaction = null,
-        int? commandTimeout = null)
+        int? commandTimeout = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connection);
         ArgumentException.ThrowIfNullOrWhiteSpace(sql);
         ArgumentException.ThrowIfNullOrWhiteSpace(countSql);
 
-        var offset = (pagination.Page - 1) * pagination.PageSize;
-        var pagedSql = $"{sql} OFFSET {offset} ROWS FETCH NEXT {pagination.PageSize} ROWS ONLY";
+        string cleanSql = NormalizeSqlForAppending(sql, out bool endsInLineComment);
+        string cleanCountSql = NormalizeSqlForAppending(countSql, out _);
+        string separator = endsInLineComment ? "\n" : " ";
 
-        var items = await connection.QueryAsync<T>(
-            pagedSql, param, transaction, commandTimeout).ConfigureAwait(false);
+        long offset = (long)(pagination.Page - 1) * pagination.PageSize;
+        var pagedSql = string.Create(CultureInfo.InvariantCulture, $"{cleanSql}{separator}OFFSET {offset} ROWS FETCH NEXT {pagination.PageSize} ROWS ONLY");
 
-        var totalCount = await connection.ExecuteScalarAsync<int>(
-            countSql, param, transaction, commandTimeout).ConfigureAwait(false);
+        var dataCommand = new CommandDefinition(
+            pagedSql,
+            param,
+            transaction,
+            commandTimeout,
+            cancellationToken: cancellationToken);
+        var items = await connection.QueryAsync<T>(dataCommand).ConfigureAwait(false);
+
+        var countCommand = new CommandDefinition(
+            cleanCountSql,
+            param,
+            transaction,
+            commandTimeout,
+            cancellationToken: cancellationToken);
+        var totalCount = await connection.ExecuteScalarAsync<long>(countCommand).ConfigureAwait(false);
 
         return PagedList<T>.WithCount(
             items: items.AsList(),
@@ -58,32 +81,39 @@ public static class PagedQueryExtensions
     /// <summary>
     /// Executes an offset-based paginated query using a single multi-result SQL statement.
     /// </summary>
-    /// <typeparam name="T">The entity type to map each result row to.</typeparam>
-    /// <param name="connection">The database connection to execute the query on.</param>
-    /// <param name="sql">The SQL query returning two result sets: the page items followed by the total count.</param>
-    /// <param name="pagination">The pagination parameters including page number and page size.</param>
-    /// <param name="param">The optional query parameters.</param>
-    /// <param name="transaction">The optional transaction to execute within.</param>
-    /// <param name="commandTimeout">The optional command timeout in seconds.</param>
-    /// <returns>A task representing the asynchronous operation. The task result contains a counted paged list of <typeparamref name="T"/> items.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="connection"/> is <see langword="null"/></exception>
-    /// <exception cref="ArgumentException"><paramref name="sql"/> is empty or whitespace</exception>
+    /// <typeparam name="T">The item type projected by the first result set.</typeparam>
+    /// <param name="connection">The SQL Server connection on which to execute the query.</param>
+    /// <param name="sql">The multi-statement SQL query returning the page items followed by the total row count.</param>
+    /// <param name="pagination">The pagination metadata associated with the returned page.</param>
+    /// <param name="param">Optional query parameters bound to the command.</param>
+    /// <param name="transaction">An optional active transaction within which to execute the command.</param>
+    /// <param name="commandTimeout">An optional command timeout in seconds.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests during the asynchronous operation.</param>
+    /// <returns>A <see cref="Task{TResult}"/> representing the asynchronous operation. The task result contains the counted paged list.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="connection"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="sql"/> is null, empty, or whitespace.</exception>
     public static async Task<ICountedPagedList<T>> QueryPagedMultipleAsync<T>(
         this IDbConnection connection,
         string sql,
         PaginationParameters pagination,
         object? param = null,
         IDbTransaction? transaction = null,
-        int? commandTimeout = null)
+        int? commandTimeout = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connection);
         ArgumentException.ThrowIfNullOrWhiteSpace(sql);
 
-        using var multi = await connection.QueryMultipleAsync(
-            sql, param, transaction, commandTimeout).ConfigureAwait(false);
+        var command = new CommandDefinition(
+            sql,
+            param,
+            transaction,
+            commandTimeout,
+            cancellationToken: cancellationToken);
+        using var multi = await connection.QueryMultipleAsync(command).ConfigureAwait(false);
 
         var items = await multi.ReadAsync<T>().ConfigureAwait(false);
-        var totalCount = await multi.ReadSingleAsync<int>().ConfigureAwait(false);
+        var totalCount = await multi.ReadSingleAsync<long>().ConfigureAwait(false);
 
         return PagedList<T>.WithCount(items.AsList(), pagination, totalCount);
     }
@@ -91,18 +121,23 @@ public static class PagedQueryExtensions
     /// <summary>
     /// Executes a cursor-based (keyset) paginated query returning a cursor paged list.
     /// </summary>
-    /// <typeparam name="T">The entity type to map each result row to.</typeparam>
-    /// <param name="connection">The database connection to execute the query on.</param>
-    /// <param name="sql">The base SQL query without keyset filters or ordering.</param>
-    /// <param name="cursorColumn">The column name used as the pagination cursor.</param>
-    /// <param name="parameters">The cursor pagination parameters containing page boundaries.</param>
-    /// <param name="cursorSelector">The delegate that extracts the cursor value from an entity item.</param>
-    /// <param name="param">The optional query parameters.</param>
-    /// <param name="transaction">The optional transaction to execute within.</param>
-    /// <param name="commandTimeout">The optional command timeout in seconds.</param>
-    /// <returns>A task representing the asynchronous operation. The task result contains a cursor paged list of <typeparamref name="T"/> items.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="connection"/> or <paramref name="cursorSelector"/> is <see langword="null"/></exception>
-    /// <exception cref="ArgumentException"><paramref name="sql"/> or <paramref name="cursorColumn"/> is empty or whitespace</exception>
+    /// <typeparam name="T">The item type projected by the query.</typeparam>
+    /// <param name="connection">The SQL Server connection on which to execute the query.</param>
+    /// <param name="sql">The base SQL query without a top-level <c>ORDER BY</c> clause.</param>
+    /// <param name="cursorColumn">The validated column identifier used for keyset comparison and ordering.</param>
+    /// <param name="parameters">The forward or backward cursor pagination parameters.</param>
+    /// <param name="cursorSelector">The delegate that extracts the serialized cursor token from each item.</param>
+    /// <param name="param">Optional query parameters bound to the command.</param>
+    /// <param name="transaction">An optional active transaction within which to execute the command.</param>
+    /// <param name="commandTimeout">An optional command timeout in seconds.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests during the asynchronous operation.</param>
+    /// <returns>A <see cref="Task{TResult}"/> representing the asynchronous operation. The task result contains the cursor paged list.</returns>
+    /// <remarks>
+    /// When paginating set queries (<c>UNION</c>, <c>INTERSECT</c>, <c>EXCEPT</c>, <c>MINUS</c>), wrap the union in a CTE or derived subquery
+    /// (<c>SELECT * FROM (... UNION ALL ...) AS u</c>) so keyset predicates filter the combined projection uniformly.
+    /// </remarks>
+    /// <exception cref="ArgumentNullException"><paramref name="connection"/> or <paramref name="cursorSelector"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="sql"/> is empty, whitespace, or contains a top-level <c>ORDER BY</c> clause; or <paramref name="cursorColumn"/> is empty, whitespace, or not a valid column identifier.</exception>
     public static async Task<ICursorPagedList<T>> QueryCursorPagedAsync<T>(
         this IDbConnection connection,
         string sql,
@@ -111,14 +146,27 @@ public static class PagedQueryExtensions
         Func<T, string> cursorSelector,
         object? param = null,
         IDbTransaction? transaction = null,
-        int? commandTimeout = null)
+        int? commandTimeout = null,
+        CancellationToken cancellationToken = default)
     {
         ArgumentNullException.ThrowIfNull(connection);
         ArgumentException.ThrowIfNullOrWhiteSpace(sql);
         ArgumentException.ThrowIfNullOrWhiteSpace(cursorColumn);
-        if (!System.Text.RegularExpressions.Regex.IsMatch(cursorColumn, @"^[a-zA-Z0-9_\[\]\""\.]+$", System.Text.RegularExpressions.RegexOptions.None, TimeSpan.FromMilliseconds(250)))
+        if (!IsValidColumnName(cursorColumn))
+        {
             throw new ArgumentException("Invalid cursor column name.", nameof(cursorColumn));
+        }
+
         ArgumentNullException.ThrowIfNull(cursorSelector);
+
+        string cleanSql = NormalizeSqlForAppending(sql, out bool endsInLineComment);
+        AnalyzeTopLevelQueryCore(cleanSql, out _, out _, out bool hasTopLevelOrderBy, out _);
+        if (hasTopLevelOrderBy)
+        {
+            throw new ArgumentException(
+                "Base SQL passed to QueryCursorPagedAsync must not contain a top-level ORDER BY clause because keyset pagination manages ORDER BY automatically.",
+                nameof(sql));
+        }
 
         var dynamicParams = new DynamicParameters();
         if (param is not null)
@@ -127,29 +175,145 @@ public static class PagedQueryExtensions
         }
 
         int pageSize = parameters.GetPageSize(10);
-        bool isBackward = parameters.Last.HasValue && !parameters.First.HasValue;
+        bool isBackward = !parameters.First.HasValue && (parameters.Last.HasValue || !string.IsNullOrEmpty(parameters.Before));
         string comparisonOp = isBackward ? "<" : ">";
         string sortDirection = isBackward ? "DESC" : "ASC";
         string? cursorValue = isBackward ? parameters.Before : parameters.After;
 
-        string filterSql = sql;
+        string filterSql = cleanSql;
         if (!string.IsNullOrEmpty(cursorValue))
         {
             dynamicParams.Add("__cursorValue", cursorValue);
-            string whereConnector = filterSql.Contains("WHERE", StringComparison.OrdinalIgnoreCase) ? "AND" : "WHERE";
-            filterSql = $"{filterSql} {whereConnector} {cursorColumn} {comparisonOp} @__cursorValue";
+            filterSql = AppendCursorFilter(filterSql, $"{cursorColumn} {comparisonOp} @__cursorValue");
+            endsInLineComment = false;
         }
 
-        int fetchLimit = pageSize + 1;
-        string finalSql = $"{filterSql} ORDER BY {cursorColumn} {sortDirection} OFFSET 0 ROWS FETCH NEXT {fetchLimit} ROWS ONLY";
+        string orderSep = endsInLineComment ? "\n" : " ";
+        long fetchLimit = (long)pageSize + 1;
+        string finalSql = string.Create(CultureInfo.InvariantCulture, $"{filterSql}{orderSep}ORDER BY {cursorColumn} {sortDirection} OFFSET 0 ROWS FETCH NEXT {fetchLimit} ROWS ONLY");
 
-        var queryResults = (await connection.QueryAsync<T>(
-            finalSql, dynamicParams, transaction, commandTimeout).ConfigureAwait(false)).AsList();
+        var command = new CommandDefinition(
+            finalSql,
+            dynamicParams,
+            transaction,
+            commandTimeout,
+            cancellationToken: cancellationToken);
+        var queryResults = (await connection.QueryAsync<T>(command).ConfigureAwait(false)).AsList();
 
+        return BuildCursorPagedList(queryResults, pageSize, isBackward, parameters, cursorSelector);
+    }
+
+    /// <summary>
+    /// Executes a strongly-typed cursor-based (keyset) paginated query binding the decoded cursor value with its native CLR / <see cref="DbType"/>
+    /// to preserve B-Tree index seeks without implicit string conversions.
+    /// </summary>
+    /// <typeparam name="T">The item type projected by the query.</typeparam>
+    /// <typeparam name="TCursor">The native CLR type of the keyset cursor column.</typeparam>
+    /// <param name="connection">The SQL Server connection on which to execute the query.</param>
+    /// <param name="sql">The base SQL query without a top-level <c>ORDER BY</c> clause.</param>
+    /// <param name="cursorColumn">The validated column identifier used for keyset comparison and ordering.</param>
+    /// <param name="parameters">The forward or backward cursor pagination parameters.</param>
+    /// <param name="cursorSelector">The delegate that extracts the typed cursor value from each item.</param>
+    /// <param name="cursorParser">The delegate that parses a serialized cursor string into <typeparamref name="TCursor"/>.</param>
+    /// <param name="cursorFormatter">An optional delegate that formats a <typeparamref name="TCursor"/> value into its string token.</param>
+    /// <param name="cursorDbType">An optional explicit <see cref="DbType"/> used when binding the cursor parameter.</param>
+    /// <param name="param">Optional query parameters bound to the command.</param>
+    /// <param name="transaction">An optional active transaction within which to execute the command.</param>
+    /// <param name="commandTimeout">An optional command timeout in seconds.</param>
+    /// <param name="cancellationToken">A token to monitor for cancellation requests during the asynchronous operation.</param>
+    /// <returns>A <see cref="Task{TResult}"/> representing the asynchronous operation. The task result contains the cursor paged list.</returns>
+    /// <exception cref="ArgumentNullException"><paramref name="connection"/>, <paramref name="cursorSelector"/>, or <paramref name="cursorParser"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="sql"/> is empty, whitespace, or contains a top-level <c>ORDER BY</c> clause; or <paramref name="cursorColumn"/> is empty, whitespace, or not a valid column identifier.</exception>
+    public static async Task<ICursorPagedList<T>> QueryCursorPagedAsync<T, TCursor>(
+        this IDbConnection connection,
+        string sql,
+        string cursorColumn,
+        CursorPaginationParameters parameters,
+        Func<T, TCursor> cursorSelector,
+        Func<string, TCursor> cursorParser,
+        Func<TCursor, string>? cursorFormatter = null,
+        DbType? cursorDbType = null,
+        object? param = null,
+        IDbTransaction? transaction = null,
+        int? commandTimeout = null,
+        CancellationToken cancellationToken = default)
+    {
+        ArgumentNullException.ThrowIfNull(connection);
+        ArgumentException.ThrowIfNullOrWhiteSpace(sql);
+        ArgumentException.ThrowIfNullOrWhiteSpace(cursorColumn);
+        if (!IsValidColumnName(cursorColumn))
+        {
+            throw new ArgumentException("Invalid cursor column name.", nameof(cursorColumn));
+        }
+
+        ArgumentNullException.ThrowIfNull(cursorSelector);
+        ArgumentNullException.ThrowIfNull(cursorParser);
+
+        string cleanSql = NormalizeSqlForAppending(sql, out bool endsInLineComment);
+        AnalyzeTopLevelQueryCore(cleanSql, out _, out _, out bool hasTopLevelOrderBy, out _);
+        if (hasTopLevelOrderBy)
+        {
+            throw new ArgumentException(
+                "Base SQL passed to QueryCursorPagedAsync must not contain a top-level ORDER BY clause because keyset pagination manages ORDER BY automatically.",
+                nameof(sql));
+        }
+
+        var dynamicParams = new DynamicParameters();
+        if (param is not null)
+        {
+            dynamicParams.AddDynamicParams(param);
+        }
+
+        int pageSize = parameters.GetPageSize(10);
+        bool isBackward = !parameters.First.HasValue && (parameters.Last.HasValue || !string.IsNullOrEmpty(parameters.Before));
+        string comparisonOp = isBackward ? "<" : ">";
+        string sortDirection = isBackward ? "DESC" : "ASC";
+        string? rawCursor = isBackward ? parameters.Before : parameters.After;
+
+        string filterSql = cleanSql;
+        if (!string.IsNullOrEmpty(rawCursor))
+        {
+            TCursor typedCursor = cursorParser(rawCursor);
+            dynamicParams.Add("__cursorValue", typedCursor, cursorDbType);
+            filterSql = AppendCursorFilter(filterSql, $"{cursorColumn} {comparisonOp} @__cursorValue");
+            endsInLineComment = false;
+        }
+
+        string orderSep = endsInLineComment ? "\n" : " ";
+        long fetchLimit = (long)pageSize + 1;
+        string finalSql = string.Create(CultureInfo.InvariantCulture, $"{filterSql}{orderSep}ORDER BY {cursorColumn} {sortDirection} OFFSET 0 ROWS FETCH NEXT {fetchLimit} ROWS ONLY");
+
+        var command = new CommandDefinition(
+            finalSql,
+            dynamicParams,
+            transaction,
+            commandTimeout,
+            cancellationToken: cancellationToken);
+        var queryResults = (await connection.QueryAsync<T>(command).ConfigureAwait(false)).AsList();
+
+        Func<T, string> effectiveFormatter = cursorFormatter is not null
+            ? item => cursorFormatter(cursorSelector(item))
+            : item => Convert.ToString(cursorSelector(item), CultureInfo.InvariantCulture) ?? string.Empty;
+
+        return BuildCursorPagedList(queryResults, pageSize, isBackward, parameters, effectiveFormatter);
+    }
+
+    private static CursorPagedList<T> BuildCursorPagedList<T>(
+        System.Collections.Generic.List<T> queryResults,
+        int pageSize,
+        bool isBackward,
+        CursorPaginationParameters parameters,
+        Func<T, string> cursorSelector)
+    {
         bool hasMore = queryResults.Count > pageSize;
         if (hasMore)
         {
             queryResults.RemoveAt(queryResults.Count - 1);
+        }
+
+        if (isBackward)
+        {
+            queryResults.Reverse();
         }
 
         string? startCursor = queryResults.Count > 0 ? cursorSelector(queryResults[0]) : null;
@@ -165,4 +329,378 @@ public static class PagedQueryExtensions
             hasPreviousPage: hasPreviousPage,
             hasNextPage: hasNextPage);
     }
+
+    internal static bool IsValidColumnName(string columnName)
+    {
+        if (string.IsNullOrWhiteSpace(columnName) || columnName.Contains('\0', StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        var parts = columnName.Split('.');
+        if (parts.Length is < 1 or > 2)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < parts.Length; i++)
+        {
+            if (!_segmentRegex.IsMatch(parts[i]))
+            {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    internal static string AppendCursorFilter(string sql, string predicate)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sql);
+        ArgumentException.ThrowIfNullOrWhiteSpace(predicate);
+
+        string cleanSql = NormalizeSqlForAppending(sql, out bool endsInLineComment);
+        AnalyzeTopLevelQueryCore(cleanSql, out bool hasWhere, out int tailClauseIndex, out _, out _);
+        string whereConnector = hasWhere ? "AND" : "WHERE";
+        if (tailClauseIndex >= 0)
+        {
+            string prefix = cleanSql[..tailClauseIndex].TrimEnd();
+            string suffix = cleanSql[tailClauseIndex..];
+            return $"{prefix} {whereConnector} {predicate} {suffix}";
+        }
+
+        string sep = endsInLineComment ? "\n" : " ";
+        return $"{cleanSql}{sep}{whereConnector} {predicate}";
+    }
+
+    internal static bool HasTopLevelWhereClause(string sql)
+    {
+        AnalyzeTopLevelQuery(sql, out bool hasWhere, out _);
+        return hasWhere;
+    }
+
+    private static string NormalizeSqlForAppending(string sql, out bool endsInLineComment)
+    {
+        AnalyzeTopLevelQueryCore(sql, out _, out _, out _, out var trailer);
+        endsInLineComment = trailer.EndsInLineComment;
+        if (trailer.TrailingSemicolonIndex >= 0)
+        {
+            return sql[..trailer.TrailingSemicolonIndex].TrimEnd();
+        }
+
+        return sql;
+    }
+
+    private static void AnalyzeTopLevelQuery(string sql, out bool hasWhere, out int tailClauseIndex)
+        => AnalyzeTopLevelQueryCore(sql, out hasWhere, out tailClauseIndex, out _, out _);
+
+    private readonly record struct SqlTrailerState(int TrailingSemicolonIndex, bool EndsInLineComment);
+
+    private static void AnalyzeTopLevelQueryCore(
+        string sql,
+        out bool hasWhere,
+        out int tailClauseIndex,
+        out bool hasOrderBy,
+        out SqlTrailerState trailer)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(sql);
+
+        hasWhere = false;
+        tailClauseIndex = -1;
+        hasOrderBy = false;
+        int depth = 0;
+        int i = 0;
+        int length = sql.Length;
+        bool inTrailingLineComment = false;
+        int lastNonWsSemicolonIndex = -1;
+
+        while (i < length)
+        {
+            char c = sql[i];
+
+            if (char.IsWhiteSpace(c))
+            {
+                if (c == '\n')
+                {
+                    inTrailingLineComment = false;
+                }
+
+                i++;
+                continue;
+            }
+
+            if (c is '\'' or '"')
+            {
+                inTrailingLineComment = false;
+                lastNonWsSemicolonIndex = -1;
+                char quote = c;
+
+                i++;
+                while (i < length)
+                {
+
+                    if (sql[i] == quote)
+                    {
+                        i++;
+                        if (i < length && sql[i] == quote)
+                        {
+                            i++;
+                            continue;
+                        }
+
+                        break;
+                    }
+
+                    i++;
+                }
+
+                continue;
+            }
+
+            if (c == '[')
+            {
+                inTrailingLineComment = false;
+                lastNonWsSemicolonIndex = -1;
+                i++;
+                while (i < length)
+                {
+                    if (sql[i] == ']')
+                    {
+                        i++;
+                        if (i < length && sql[i] == ']')
+                        {
+                            i++;
+                            continue;
+                        }
+
+                        break;
+                    }
+
+                    i++;
+                }
+
+                continue;
+            }
+            if (c == '$' && TrySkipDollarQuotedString(sql, ref i, out _))
+            {
+                inTrailingLineComment = false;
+                lastNonWsSemicolonIndex = -1;
+                continue;
+            }
+
+            if (c == '-' && i + 1 < length && sql[i + 1] == '-')
+            {
+                i += 2;
+                while (i < length && sql[i] != '\n')
+                {
+                    i++;
+                }
+
+                inTrailingLineComment = i == length;
+                continue;
+            }
+
+            if (c == '/' && i + 1 < length && sql[i + 1] == '*')
+            {
+                i += 2;
+                while (i + 1 < length && !(sql[i] == '*' && sql[i + 1] == '/'))
+                {
+                    i++;
+                }
+
+                i += 2;
+                continue;
+            }
+
+            if (c == ';')
+            {
+                inTrailingLineComment = false;
+                if (depth == 0)
+                {
+                    lastNonWsSemicolonIndex = i;
+                }
+
+                i++;
+                continue;
+            }
+
+            inTrailingLineComment = false;
+            lastNonWsSemicolonIndex = -1;
+
+            if (c == '(')
+            {
+                depth++;
+                i++;
+                continue;
+            }
+
+            if (c == ')')
+            {
+                if (depth > 0)
+                {
+                    depth--;
+                }
+
+                i++;
+                continue;
+            }
+
+            // Oracle q'[...]' alternative quoting literal support
+            if ((c is 'q' or 'Q') && i + 2 < length && sql[i + 1] == '\'' &&
+                (i == 0 || !(char.IsLetterOrDigit(sql[i - 1]) || sql[i - 1] is '_' or '$' or '#')))
+            {
+                char openDelim = sql[i + 2];
+                char closeDelim = openDelim switch
+                {
+                    '[' => ']',
+                    '{' => '}',
+                    '<' => '>',
+                    '(' => ')',
+                    _ => openDelim
+                };
+                i += 3;
+                while (i + 1 < length && !(sql[i] == closeDelim && sql[i + 1] == '\''))
+                {
+                    i++;
+                }
+
+                i = Math.Min(length, i + 2);
+                continue;
+            }
+
+            if (char.IsLetter(c) || c == '_')
+            {
+                int wordStart = i;
+                bool prevIsQualifier = wordStart > 0 && sql[wordStart - 1] is '.' or '@' or ':' or '$' or '#';
+                i++;
+                while (i < length && (char.IsLetterOrDigit(sql[i]) || sql[i] is '_' or '$' or '#'))
+                {
+                    i++;
+                }
+
+                if (depth == 0 && !prevIsQualifier)
+                {
+                    ReadOnlySpan<char> word = sql.AsSpan(wordStart, i - wordStart);
+                    if (word.Equals("WHERE", StringComparison.OrdinalIgnoreCase))
+                    {
+                        hasWhere = true;
+                    }
+                    else if (word.Equals("UNION", StringComparison.OrdinalIgnoreCase) ||
+                             word.Equals("INTERSECT", StringComparison.OrdinalIgnoreCase) ||
+                             word.Equals("EXCEPT", StringComparison.OrdinalIgnoreCase) ||
+                             word.Equals("MINUS", StringComparison.OrdinalIgnoreCase))
+                    {
+                        hasWhere = false;
+                        tailClauseIndex = -1;
+                        hasOrderBy = false;
+                    }
+                    else if (word.Equals("HAVING", StringComparison.OrdinalIgnoreCase) ||
+                             word.Equals("WINDOW", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (tailClauseIndex < 0)
+                        {
+                            tailClauseIndex = wordStart;
+                        }
+                    }
+                    else if (word.Equals("GROUP", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (NextWordEquals(sql, i, "BY") && tailClauseIndex < 0)
+                        {
+                            tailClauseIndex = wordStart;
+                        }
+                    }
+                    else if (word.Equals("ORDER", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if (NextWordEquals(sql, i, "BY"))
+                        {
+                            hasOrderBy = true;
+                            if (tailClauseIndex < 0)
+                            {
+                                tailClauseIndex = wordStart;
+                            }
+                        }
+                    }
+                    else if (word.Equals("FOR", StringComparison.OrdinalIgnoreCase))
+                    {
+                        if ((NextWordEquals(sql, i, "UPDATE") ||
+                             NextWordEquals(sql, i, "SHARE") ||
+                             NextWordEquals(sql, i, "NO") ||
+                             NextWordEquals(sql, i, "KEY")) &&
+                            tailClauseIndex < 0)
+                        {
+                            tailClauseIndex = wordStart;
+                        }
+                    }
+                }
+
+                continue;
+            }
+
+            i++;
+        }
+
+        trailer = new SqlTrailerState(lastNonWsSemicolonIndex, inTrailingLineComment);
+    }
+
+    private static bool NextWordEquals(string sql, int afterFirstWord, string expected)
+    {
+        int length = sql.Length;
+        int next = afterFirstWord;
+        while (next < length && char.IsWhiteSpace(sql[next]))
+        {
+            next++;
+        }
+
+        int expLen = expected.Length;
+        return next + expLen <= length &&
+               sql.AsSpan(next, expLen).Equals(expected, StringComparison.OrdinalIgnoreCase) &&
+               (next + expLen == length || !(char.IsLetterOrDigit(sql[next + expLen]) || sql[next + expLen] is '_' or '$' or '#'));
+    }
+
+    internal static bool TrySkipDollarQuotedString(string sql, ref int index, out bool isTerminated)
+    {
+        isTerminated = false;
+        int length = sql.Length;
+        int tagStart = index + 1;
+        if (tagStart >= length)
+        {
+            return false;
+        }
+
+        int tagEnd = tagStart;
+        if (sql[tagStart] != '$')
+        {
+            if (!(char.IsLetter(sql[tagStart]) || sql[tagStart] == '_'))
+            {
+                return false;
+            }
+
+            tagEnd++;
+            while (tagEnd < length && (char.IsLetterOrDigit(sql[tagEnd]) || sql[tagEnd] == '_'))
+            {
+                tagEnd++;
+            }
+
+            if (tagEnd >= length || sql[tagEnd] != '$')
+            {
+                return false;
+            }
+        }
+
+        ReadOnlySpan<char> delimiter = sql.AsSpan(index, tagEnd - index + 1);
+        int searchStart = tagEnd + 1;
+        int closeOffset = sql.AsSpan(searchStart).IndexOf(delimiter, StringComparison.Ordinal);
+        if (closeOffset >= 0)
+        {
+            isTerminated = true;
+            index = searchStart + closeOffset + delimiter.Length;
+        }
+        else
+        {
+            index = length;
+        }
+
+        return true;
+    }
+
 }

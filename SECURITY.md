@@ -6,9 +6,9 @@ Security updates are actively maintained for the following versions of the **Eri
 
 | Package Version | Supported | Notes |
 |---|:---:|---|
-| `2.0.x` | ✅ Yes | Current stable major release (.NET 8.0, .NET 9.0, .NET 10.0) |
-| `1.2.x` | ✅ Yes | Previous stable release (Critical security patches only) |
-| `< 1.2.0` | ❌ No | End of life — users are urged to upgrade to `2.0.0+` |
+| `3.0.x` | ✅ Yes | Current stable release (.NET 10.0 LTS) |
+| `2.0.x` | ⚠️ Maintenance | Legacy major release (Critical security advisories only) |
+| `< 2.0.0` | ❌ No | End of life — users are urged to upgrade to `3.0.0+` |
 
 ---
 
@@ -22,7 +22,7 @@ Please report security issues privately via email:
 
 ### Submission Details
 Please provide the following details to expedite triage and resolution:
-1. **Affected Package(s) and Version(s)**: (e.g., `EricksonLopez.DapperExtensions.PostgreSql v2.0.0`)
+1. **Affected Package(s) and Version(s)**: (e.g., `EricksonLopez.DapperExtensions.PostgreSql v3.0.0`)
 2. **Vulnerability Type**: (e.g., SQL Injection risk, parameter leakage, DoS, concurrency violation)
 3. **Proof of Concept / Reproduction Steps**: Minimal code snippet or unit test reproducing the vulnerability
 4. **Impact Assessment**: Technical risk and potential attack surface

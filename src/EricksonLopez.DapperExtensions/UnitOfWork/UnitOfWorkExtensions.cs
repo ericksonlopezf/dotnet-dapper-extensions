@@ -19,7 +19,7 @@ public static class UnitOfWorkExtensions
     /// <param name="isolationLevel">The isolation level for the transaction. Defaults to <see cref="IsolationLevel.ReadCommitted"/>.</param>
     /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
     /// <returns>A task representing the asynchronous operation. The task result contains an active <see cref="IUnitOfWork"/>.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="connection"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="connection"/> is <see langword="null"/>.</exception>
     public static async Task<IUnitOfWork> BeginUnitOfWorkAsync(
         this IDbConnection connection,
         IsolationLevel isolationLevel = IsolationLevel.ReadCommitted,
@@ -27,7 +27,23 @@ public static class UnitOfWorkExtensions
     {
         ArgumentNullException.ThrowIfNull(connection);
 
-        if (connection.State != ConnectionState.Open)
+        var initialState = connection.State;
+        if (initialState == ConnectionState.Broken)
+        {
+            if (connection is DbConnection brokenDbConn)
+            {
+                await brokenDbConn.CloseAsync().ConfigureAwait(false);
+            }
+            else
+            {
+                connection.Close();
+            }
+
+            initialState = ConnectionState.Closed;
+        }
+
+        bool ownsConnection = initialState != ConnectionState.Open;
+        if (ownsConnection)
         {
             if (connection is DbConnection dbConn)
             {
@@ -35,21 +51,49 @@ public static class UnitOfWorkExtensions
             }
             else
             {
+                cancellationToken.ThrowIfCancellationRequested();
                 connection.Open();
             }
         }
 
-        IDbTransaction transaction;
-        if (connection is DbConnection asyncDbConn)
+        try
         {
-            transaction = await asyncDbConn.BeginTransactionAsync(isolationLevel, cancellationToken).ConfigureAwait(false);
-        }
-        else
-        {
-            transaction = connection.BeginTransaction(isolationLevel);
-        }
+            IDbTransaction transaction;
+            if (connection is DbConnection asyncDbConn)
+            {
+                transaction = await asyncDbConn.BeginTransactionAsync(isolationLevel, cancellationToken).ConfigureAwait(false);
+            }
+            else
+            {
+                cancellationToken.ThrowIfCancellationRequested();
+                transaction = connection.BeginTransaction(isolationLevel);
+            }
 
-        return new UnitOfWork(transaction);
+            return new UnitOfWork(transaction, connection, ownsConnection);
+        }
+        catch
+        {
+            if (ownsConnection && connection.State != ConnectionState.Closed)
+            {
+                try
+                {
+                    if (connection is DbConnection dbConn)
+                    {
+                        await dbConn.CloseAsync().ConfigureAwait(false);
+                    }
+                    else
+                    {
+                        connection.Close();
+                    }
+                }
+                catch
+                {
+                    // Preserve original BeginTransaction exception.
+                }
+            }
+
+            throw;
+        }
     }
 
     /// <summary>
@@ -59,7 +103,7 @@ public static class UnitOfWorkExtensions
     /// <param name="isolationLevel">The isolation level for the transaction. Defaults to <see cref="IsolationLevel.ReadCommitted"/>.</param>
     /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
     /// <returns>A task representing the asynchronous operation. The task result contains an active <see cref="IUnitOfWork"/>.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="connection"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="connection"/> is <see langword="null"/>.</exception>
     public static async Task<IUnitOfWork> BeginUnitOfWorkAsync(
         this DbConnection connection,
         IsolationLevel isolationLevel = IsolationLevel.ReadCommitted,
@@ -67,13 +111,40 @@ public static class UnitOfWorkExtensions
     {
         ArgumentNullException.ThrowIfNull(connection);
 
-        if (connection.State != ConnectionState.Open)
+        var initialState = connection.State;
+        if (initialState == ConnectionState.Broken)
+        {
+            await connection.CloseAsync().ConfigureAwait(false);
+            initialState = ConnectionState.Closed;
+        }
+
+        bool ownsConnection = initialState != ConnectionState.Open;
+        if (ownsConnection)
         {
             await connection.OpenAsync(cancellationToken).ConfigureAwait(false);
         }
 
-        var transaction = await connection.BeginTransactionAsync(isolationLevel, cancellationToken).ConfigureAwait(false);
-        return new UnitOfWork(transaction);
+        try
+        {
+            var transaction = await connection.BeginTransactionAsync(isolationLevel, cancellationToken).ConfigureAwait(false);
+            return new UnitOfWork(transaction, connection, ownsConnection);
+        }
+        catch
+        {
+            if (ownsConnection && connection.State != ConnectionState.Closed)
+            {
+                try
+                {
+                    await connection.CloseAsync().ConfigureAwait(false);
+                }
+                catch
+                {
+                    // Preserve original BeginTransaction exception.
+                }
+            }
+
+            throw;
+        }
     }
 
     /// <summary>
@@ -84,7 +155,7 @@ public static class UnitOfWorkExtensions
     /// <param name="isolationLevel">The isolation level for the transaction. Defaults to <see cref="IsolationLevel.ReadCommitted"/>.</param>
     /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
     /// <returns>A task representing the asynchronous operation.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="connection"/> or <paramref name="action"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="connection"/> or <paramref name="action"/> is <see langword="null"/>.</exception>
     public static async Task WithUnitOfWorkAsync(
         this IDbConnection connection,
         Func<IUnitOfWork, CancellationToken, Task> action,
@@ -96,7 +167,10 @@ public static class UnitOfWorkExtensions
 
         await using var uow = await connection.BeginUnitOfWorkAsync(isolationLevel, cancellationToken).ConfigureAwait(false);
         await action(uow, cancellationToken).ConfigureAwait(false);
-        await uow.CommitAsync(cancellationToken).ConfigureAwait(false);
+        if (uow is not UnitOfWork internalUow || !internalUow.IsCompleted)
+        {
+            await uow.CommitAsync(cancellationToken).ConfigureAwait(false);
+        }
     }
 
     /// <summary>
@@ -108,7 +182,7 @@ public static class UnitOfWorkExtensions
     /// <param name="isolationLevel">The isolation level for the transaction. Defaults to <see cref="IsolationLevel.ReadCommitted"/>.</param>
     /// <param name="cancellationToken">A token that can be used to cancel the asynchronous operation.</param>
     /// <returns>A task representing the asynchronous operation. The task result contains the value returned by <paramref name="action"/>.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="connection"/> or <paramref name="action"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="connection"/> or <paramref name="action"/> is <see langword="null"/>.</exception>
     public static async Task<TResult> WithUnitOfWorkAsync<TResult>(
         this IDbConnection connection,
         Func<IUnitOfWork, CancellationToken, Task<TResult>> action,
@@ -120,10 +194,11 @@ public static class UnitOfWorkExtensions
 
         await using var uow = await connection.BeginUnitOfWorkAsync(isolationLevel, cancellationToken).ConfigureAwait(false);
         var result = await action(uow, cancellationToken).ConfigureAwait(false);
-        await uow.CommitAsync(cancellationToken).ConfigureAwait(false);
+        if (uow is not UnitOfWork internalUow || !internalUow.IsCompleted)
+        {
+            await uow.CommitAsync(cancellationToken).ConfigureAwait(false);
+        }
+
         return result;
     }
 }
-
-
-

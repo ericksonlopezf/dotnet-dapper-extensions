@@ -10,10 +10,10 @@ Implement resilient database architectures using Polly v8 pipelines, provider-sp
 ```mermaid
 graph TD
     subgraph ADR016["ADR-016 (MANDATORY)"]
-        Pipe[Polly Resilience Pipeline] --> UoW[Begin Unit of Work Scope]
-        UoW --> Op1[Step 1: Mutate Domain]
-        Op1 --> Op2[Step 2: Append Outbox]
-        Op2 --> Commit[Commit Unit of Work]
+        Pipe["Polly Resilience Pipeline"] --> UoW["Begin Unit of Work Scope"]
+        UoW --> Op1["Step 1: Mutate Domain"]
+        Op1 --> Op2["Step 2: Append Outbox"]
+        Op2 --> Commit["Commit Unit of Work"]
     end
 ```
 
@@ -33,9 +33,10 @@ using EricksonLopez.DapperExtensions.Resilience;
 var sqliteDetector = SqliteTransientErrorDetector.Default;
 var pgDetector = PostgreSqlTransientErrorDetector.Default;
 var sqlServerDetector = SqlServerTransientErrorDetector.Default;
+var mysqlDetector = MySqlTransientErrorDetector.Default; // covers MySQL & MariaDB
 var oracleDetector = OracleTransientErrorDetector.Default;
 
-bool isTransient = sqliteDetector.IsTransient(new InvalidOperationException("database is locked (SQLITE_BUSY)"));
+bool isTransient = sqliteDetector.IsTransient(new SqliteException("database is locked (SQLITE_BUSY)", 5));
 // Returns true -> Eligible for retry
 ```
 
@@ -46,9 +47,11 @@ bool isTransient = sqliteDetector.IsTransient(new InvalidOperationException("dat
 ```csharp
 // Standard: 3 retries, exponential backoff (1s -> 2s -> 4s) + jitter, 30s timeout
 var standardPipeline = SqlResilienceDefaults.ForPostgreSql();
+var elStandardPipeline = SqlResilienceDefaults.ForSqlitePipeline(); // canonical IResiliencePipeline
 
-// Circuit Breaker: Standard retry + circuit breaker (opens on 50% failures over 10s)
+// Circuit Breaker: stateful pipeline MUST be stored as a singleton across requests
 var cbPipeline = SqlResilienceDefaults.ForSqlServerWithCircuitBreaker();
+var mariaCbPipeline = SqlResilienceDefaults.ForMariaDbWithCircuitBreakerPipeline();
 
 // Aggressive: 5 retries (500ms -> 8s), 60s timeout
 var aggressivePipeline = SqlResilienceDefaults.Aggressive(SqliteTransientErrorDetector.Default);
@@ -99,10 +102,20 @@ await uow.ExecuteInSavepointWithRetryAsync(
 await uow.CommitAsync();
 ```
 
-### Typed Return Variant: `ExecuteInSavepointWithRetryAsync<TResult>`
+### Canonical `IResiliencePipeline` & Typed Return Variant: `ExecuteInSavepointWithRetryAsync`
 ```csharp
+// Void overload accepting EricksonLopez.Resilience.IResiliencePipeline
+await uow.ExecuteInSavepointWithRetryAsync(
+    elStandardPipeline,
+    async (innerUow, ct) =>
+    {
+        await connection.ExecuteAsync(
+            new CommandDefinition("UPDATE products SET stock_quantity = stock_quantity WHERE id = 1;", transaction: innerUow.Transaction, cancellationToken: ct));
+    },
+    savepointName: "SP_EL_AUDIT");
+
 var stockCount = await uow.ExecuteInSavepointWithRetryAsync<int>(
-    pipeline,
+    standardPipeline,
     async (innerUow, ct) =>
     {
         return await connection.ExecuteScalarAsync<int>(
@@ -114,12 +127,13 @@ var stockCount = await uow.ExecuteInSavepointWithRetryAsync<int>(
 
 ---
 
-## 7. Direct Resilient Querying via `SqlResilienceExtensions` — All 6 Overloads
+## 7. Direct Resilient Execution & Querying via `SqlResilienceExtensions` — All 7 Operations (14 Overloads)
 
-`SqlResilienceExtensions` exposes **6 query overloads**, each with distinct cardinality semantics:
+`SqlResilienceExtensions` exposes **7 operations** across both `Polly.ResiliencePipeline` and `EricksonLopez.Resilience.IResiliencePipeline` (**14 overloads total**):
 
 | Method | Result Cardinality | Throws If |
 |---|---|---|
+| `ExecuteWithResilienceAsync` | `int` rows affected | — |
 | `QueryWithResilienceAsync<T>` | 0 .. N | — |
 | `QueryFirstOrDefaultWithResilienceAsync<T>` | 0 .. 1 (first) | — |
 | `QueryFirstWithResilienceAsync<T>` | 1 .. N (first) | 0 rows |

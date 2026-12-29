@@ -46,23 +46,23 @@ var orderCount = await connection.WithUnitOfWorkAsync<int>(async (uow, ct) =>
 sequenceDiagram
     autonumber
     participant App
-    participant UoW as IUnitOfWork Scope
-    participant SP as ISavepoint ("SP_TENTATIVE")
-    participant DB as Relational Database
+    participant UoW as "IUnitOfWork Scope"
+    participant SP as "ISavepoint (SP_TENTATIVE)"
+    participant DB as "Relational Database"
 
-    App->>UoW: BeginUnitOfWorkAsync()
-    UoW->>DB: BEGIN TRANSACTION (ReadCommitted)
-    App->>DB: INSERT INTO orders (Header)
-    App->>UoW: CreateSavepointAsync("SP_TENTATIVE")
-    UoW->>DB: SAVEPOINT SP_TENTATIVE
-    UoW-->>App: Return ISavepoint
-    App->>DB: INSERT INTO order_items (Tentative Item)
+    App->>UoW: "BeginUnitOfWorkAsync()"
+    UoW->>DB: "BEGIN TRANSACTION (ReadCommitted)"
+    App->>DB: "INSERT INTO orders (Header)"
+    App->>UoW: "CreateSavepointAsync(SP_TENTATIVE)"
+    UoW->>DB: "SAVEPOINT SP_TENTATIVE"
+    UoW-->>App: "Return ISavepoint"
+    App->>DB: "INSERT INTO order_items (Tentative Item)"
     Note over App: Validation Failed!
-    App->>SP: RollbackAsync()
-    SP->>DB: ROLLBACK TO SAVEPOINT SP_TENTATIVE
+    App->>SP: "RollbackAsync()"
+    SP->>DB: "ROLLBACK TO SAVEPOINT SP_TENTATIVE"
     Note over DB: Item discarded, Header preserved
-    App->>UoW: CommitAsync()
-    UoW->>DB: COMMIT
+    App->>UoW: "CommitAsync()"
+    UoW->>DB: "COMMIT"
 ```
 
 ### Code Example
@@ -97,26 +97,25 @@ await uow.CommitAsync();
 
 ---
 
-## 4. Fluent 1:N Multi-Mapping (`MultiMapBuilder<TReturn>`)
+## 4. Fluent 1:N Multi-Mapping (`MultiMapBuilder<TReturn>` AST & `FromCompiled`)
 
-The `MultiMapBuilder<TReturn>` configures complex relational aggregate hydration:
+The `MultiMapBuilder<TReturn>` configures complex relational aggregate hydration using either runtime AST compilation (`Query`) or 100% Native AOT pre-compiled SQL (`FromCompiled`):
 
 ```csharp
 using EricksonLopez.DapperExtensions.MultiMap;
+using EricksonLopez.SqlBuilder.Abstractions;
 
-var builder = MultiMapBuilder<Order>.Query(query)
-    .Map<OrderItem>(
-        splitOn: "Id",
-        combiner: (order, item) =>
-        {
-            if (item != null && item.Id > 0)
-                order.Items.Add(item);
-            return order;
-        });
+var compiled = new SqlResult(joinSql, new Dictionary<string, object?>());
+var compiledBuilder = MultiMapBuilder<Order>.FromCompiled(compiled)
+    .Map<OrderItem>("ItemSplit", (order, item) =>
+    {
+        if (item != null && item.Id > 0)
+            order.Items.Add(item);
+        return order;
+    }, parser: OrderItem.GetMultiMapReaderFactory());
 
-Console.WriteLine($"SplitOn: {builder.SplitOn}");
-Console.WriteLine($"Root Type: {builder.Types[0].Name}");
-Console.WriteLine($"Child Type: {builder.Types[1].Name}");
+var orders = await compiledBuilder.QueryCompiledGroupedAsync(connection, o => o.Id);
+var firstOrder = await compiledBuilder.QueryCompiledGroupedFirstOrDefaultAsync(connection, o => o.Id);
 ```
 
 ---

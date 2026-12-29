@@ -2,6 +2,8 @@
 using System;
 using System.Collections.Generic;
 using System.Data;
+using System.Data.Common;
+using System.Threading;
 using System.Threading.Tasks;
 using Dapper;
 
@@ -11,34 +13,11 @@ namespace EricksonLopez.DapperExtensions.MultiMap;
 /// Provides a low-level, Native AOT-compatible reader for multi-entity query results
 /// that parses each row using explicit per-type reader delegates without Dapper reflection.
 /// </summary>
-/// <remarks>
-/// <para>
-/// Intended as a standalone utility for callers who need direct,
-/// low-level access to the AOT multi-entity reading loop - for example, in custom query
-/// runners, benchmarks, or integration tests that validate AOT mapping independently.
-/// </para>
-/// <para>
-/// MultiMapBuilder implements its own inline AOT reader loop for performance (avoiding
-/// delegate indirection per row). Both implementations are intentionally maintained in
-/// parallel: this reader covers the testable, documented utility surface; the builder
-/// covers the optimized production path.
-/// </para>
-/// </remarks>
 internal static class AotMultiMapReader
 {
     /// <summary>
     /// Executes a low-level, Native AOT-compatible multi-mapping query using explicit per-type reader delegates.
     /// </summary>
-    /// <typeparam name="TReturn">The root entity type to map.</typeparam>
-    /// <param name="connection">The database connection to execute the query on.</param>
-    /// <param name="sql">The SQL query text.</param>
-    /// <param name="param">The optional query parameters.</param>
-    /// <param name="transaction">The optional transaction to execute within.</param>
-    /// <param name="commandTimeout">The optional command timeout in seconds.</param>
-    /// <param name="commandType">The optional command type.</param>
-    /// <param name="mappings">The list of entity mapping specifications and reader delegates.</param>
-    /// <param name="combiners">The array of combiner functions to merge related entities into the root.</param>
-    /// <returns>A task representing the asynchronous operation. The task result contains an enumerable of hydrated root entities.</returns>
     public static async Task<IEnumerable<TReturn>> QueryAotAsync<TReturn>(
         IDbConnection connection,
         string sql,
@@ -47,36 +26,76 @@ internal static class AotMultiMapReader
         int? commandTimeout,
         CommandType? commandType,
         IReadOnlyList<(Type Type, string SplitOn, Func<IDataReader, object> Parser)> mappings,
-        Func<object[], TReturn, TReturn>[] combiners)
+        Func<object[], TReturn, TReturn>[] combiners,
+        CancellationToken cancellationToken = default)
     {
+        ArgumentNullException.ThrowIfNull(connection);
+        ArgumentException.ThrowIfNullOrWhiteSpace(sql);
+        ArgumentNullException.ThrowIfNull(mappings);
+        ArgumentNullException.ThrowIfNull(combiners);
+
+        if (mappings.Count == 0)
+        {
+            throw new ArgumentException("At least one root entity mapping is required.", nameof(mappings));
+        }
+
         var results = new List<TReturn>();
 
-        using var reader = await connection.ExecuteReaderAsync(
+        var command = new CommandDefinition(
             sql,
             param,
             transaction,
             commandTimeout,
-            commandType).ConfigureAwait(false);
+            commandType,
+            CommandFlags.None,
+            cancellationToken);
 
-        while (reader.Read())
+        var reader = await connection.ExecuteReaderAsync(command).ConfigureAwait(false);
+        try
         {
-            var parts = new object[mappings.Count + 1];
-            parts[0] = mappings[0].Parser(reader);
-
-            for (int i = 0; i < combiners.Length; i++)
+            var relatedMappings = new List<(Type Type, string SplitOn, Func<IDataReader, object> Parser)>(Math.Max(0, mappings.Count - 1));
+            for (int i = 1; i < mappings.Count; i++)
             {
-                parts[i + 1] = mappings[i + 1].Parser(reader);
+                relatedMappings.Add(mappings[i]);
             }
 
-            var root = (TReturn)parts[0];
-            for (int i = 0; i < combiners.Length; i++)
+            var slices = SlicedDataReader.CreateSlices(reader, relatedMappings);
+
+            while (reader is DbDataReader dbReader
+                ? await dbReader.ReadAsync(cancellationToken).ConfigureAwait(false)
+                : reader.Read())
             {
-                root = combiners[i](parts[(i + 1)..], root);
+                cancellationToken.ThrowIfCancellationRequested();
+
+                var parts = new object?[mappings.Count];
+                parts[0] = mappings[0].Parser(slices[0]);
+
+                for (int i = 0; i < combiners.Length; i++)
+                {
+                    parts[i + 1] = slices[i + 1].IsAllDBNull() ? null : mappings[i + 1].Parser(slices[i + 1]);
+                }
+
+                var root = (TReturn)parts[0]!;
+                for (int i = 0; i < combiners.Length; i++)
+                {
+                    root = combiners[i](parts[(i + 1)..]!, root);
+                }
+
+                results.Add(root);
             }
 
-            results.Add(root);
+            return results;
         }
-
-        return results;
+        finally
+        {
+            if (reader is DbDataReader asyncReader)
+            {
+                await asyncReader.DisposeAsync().ConfigureAwait(false);
+            }
+            else
+            {
+                reader.Dispose();
+            }
+        }
     }
 }

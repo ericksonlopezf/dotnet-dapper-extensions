@@ -20,13 +20,13 @@ DapperTypeHandlerRegistrar.RegisterStringEnumHandler<OrderStatus>();
 DapperTypeHandlerRegistrar.RegisterStringEnumHandler<PaymentMethod>();
 DapperTypeHandlerRegistrar.RegisterStringEnumHandler<CustomerTier>();
 
-// 3. Register JSON type handler for SQLite (or NpgsqlTypeHandlerRegistrar for PostgreSQL)
-SqliteTypeHandlerRegistrar.RegisterJsonHandler<ProductMetadata>();
+// 3. Register Native AOT JSON type handler via JsonSerializerContext
+SqliteTypeHandlerRegistrar.RegisterJsonHandler(ShowcaseJsonContext.Default.ProductMetadata);
 ```
 
 ### Supported Enums and Models
 ```csharp
-public enum OrderStatus { Draft, Processing, Completed, Cancelled }
+public enum OrderStatus { PendingPayment, Processing, Shipped, Delivered, Cancelled }
 public enum PaymentMethod { CreditCard, PayPal, BankTransfer }
 public enum CustomerTier { Standard, Gold, Platinum }
 
@@ -56,9 +56,23 @@ services.AddDapperExtensions(options =>
 
     // Registers all provider-specific transient error detectors as singletons
     options.RegisterTransientErrorDetectors = true;
+
+    // Registers keyed resilience pipelines across all 6 engines
+    options.RegisterResiliencePipelines = true;
+
+    // Pins default unkeyed ISqlTransientErrorDetector
+    options.DefaultProviderKey = DapperServiceKeys.Sqlite;
 });
 
-var provider = services.BuildServiceProvider();
+// Least-privilege PostgreSQL RLS guard (rejects superuser roles such as 'postgres')
+var pgOptions = new PostgreSqlConnectionOptions
+{
+    ConnectionString = "Host=localhost;Port=5432;Database=app_db;Username=app_user;Password=ephemeral",
+    RejectSuperuserUsername = true
+};
+pgOptions.ValidateOrThrow();
+
+await using var provider = services.BuildServiceProvider();
 ```
 
 ### Granular Registration
@@ -67,8 +81,11 @@ When fine-grained control is required, modules can be registered independently:
 // Register type handlers only
 services.AddDapperTypeHandlers();
 
-// Register provider transient error detectors only (SqlServer, PostgreSql, MySql, Sqlite, Oracle)
+// Register provider transient error detectors only (SqlServer, PostgreSql, MySql, MariaDb, Sqlite, Oracle)
 services.AddDapperTransientErrorDetectors();
+
+// Register keyed singleton resilience pipelines (DapperServiceKeys.PostgreSql, SqlServer, MySql, MariaDb, Oracle, Sqlite)
+services.AddDapperResiliencePipelines();
 ```
 
 ---

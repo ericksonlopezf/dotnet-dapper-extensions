@@ -15,10 +15,6 @@ using Xunit;
 
 namespace EricksonLopez.DapperExtensions.Tests.Resilience;
 
-/// <summary>
-/// Validates the canonical <see cref="IResiliencePipeline"/>-based overloads of <see cref="SqlResilienceExtensions"/>.
-/// These tests verify the ecosystem-aligned API introduced as part of the DapperExtensions resilience convergence (ADR-017).
-/// </summary>
 public sealed class SqlResilienceExtensionsEcosystemTests : IAsyncLifetime
 {
     private SqliteConnection _connection = null!;
@@ -43,8 +39,6 @@ public sealed class SqlResilienceExtensionsEcosystemTests : IAsyncLifetime
     {
         await _connection.DisposeAsync();
     }
-
-    // ─── Guard assertions — canonical IResiliencePipeline overloads ──────────
 
     [Fact]
     public async Task ExecuteWithResilienceAsync_EcosystemPipeline_NullConnection_ThrowsArgumentNullException()
@@ -143,8 +137,6 @@ public sealed class SqlResilienceExtensionsEcosystemTests : IAsyncLifetime
         var act = async () => await _connection.ExecuteScalarWithResilienceAsync<int>(ScalarQuery, (IResiliencePipeline)null!);
         await act.Should().ThrowAsync<ArgumentNullException>().WithParameterName("pipeline");
     }
-
-    // ─── Functional tests — canonical IResiliencePipeline overloads ──────────
 
     [Fact]
     public async Task ExecuteWithResilienceAsync_EcosystemPipeline_WhenSuccessful_ReturnsRowCount()

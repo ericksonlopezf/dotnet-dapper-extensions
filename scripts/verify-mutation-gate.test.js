@@ -269,5 +269,102 @@ function createMockCore() {
     console.log('✅ Test 8 Passed: Point 4 (Sub-break score) triggers conditional Stryker');
   }
 
-  console.log('\n🎉 ALL 8 TESTS PASSED SUCCESSFULLY!');
+  // Test 9: Latest failed workflow run is NOT bypassed by an older successful workflow run
+  {
+    const mockContext = {
+      repo: { owner: 'ericksonlopezf', repo: 'test-repo' },
+      sha: 'latestFailedSha'
+    };
+    const freshDate = new Date().toISOString();
+    const mockGithub = {
+      rest: {
+        repos: {
+          listCommits: async () => ({ data: [{ sha: 'latestFailedSha' }] }),
+          getCombinedStatusForRef: async () => ({ data: { statuses: [] } })
+        },
+        actions: {
+          listWorkflowRuns: async () => ({
+            data: {
+              workflow_runs: [
+                { id: 202, head_sha: 'latestFailedSha', conclusion: 'failure', updated_at: freshDate, html_url: 'https://example/202' },
+                { id: 201, head_sha: 'olderSuccessSha', conclusion: 'success', updated_at: freshDate, html_url: 'https://example/201' }
+              ]
+            }
+          })
+        }
+      }
+    };
+
+    const mockCore = createMockCore();
+    const result = await verifyMutationGate({ github: mockGithub, context: mockContext, core: mockCore });
+    assert.strictEqual(result.needsStryker, true, 'Latest failed run must not fall back to older successful run');
+    assert.strictEqual(result.canProceed, false);
+    console.log('✅ Test 9 Passed: Latest failed workflow run triggers Stryker (fail-closed)');
+  }
+
+  // Test 10: compareCommits error fails closed (needsStryker = true)
+  {
+    const mockContext = {
+      repo: { owner: 'ericksonlopezf', repo: 'test-repo' },
+      sha: 'headSha0010'
+    };
+    const freshDate = new Date().toISOString();
+    const mockGithub = {
+      rest: {
+        repos: {
+          listCommits: async () => ({ data: [{ sha: 'headSha0010' }, { sha: 'baseSha0010' }] }),
+          getCombinedStatusForRef: async ({ ref }) => ref === 'baseSha0010'
+            ? { data: { statuses: [{ context: 'mutation-testing/stryker', state: 'success', description: 'Score: 100.00% (12/12 packages >= 95%) - HIGH', updated_at: freshDate }] } }
+            : { data: { statuses: [] } },
+          compareCommits: async () => { throw new Error('GitHub API 502'); }
+        },
+        actions: {
+          listWorkflowRuns: async () => ({ data: { workflow_runs: [] } })
+        }
+      }
+    };
+
+    const mockCore = createMockCore();
+    const result = await verifyMutationGate({ github: mockGithub, context: mockContext, core: mockCore });
+    assert.strictEqual(result.needsStryker, true, 'compareCommits failure must fail closed');
+    assert.strictEqual(result.canProceed, false);
+    console.log('✅ Test 10 Passed: compareCommits API error fails closed');
+  }
+
+  // Test 11: Incomplete package matrix (< 12/12 packages) triggers Stryker
+  {
+    const mockContext = {
+      repo: { owner: 'ericksonlopezf', repo: 'test-repo' },
+      sha: 'partialMatrixSha'
+    };
+    const freshDate = new Date().toISOString();
+    const mockGithub = {
+      rest: {
+        repos: {
+          listCommits: async () => ({ data: [{ sha: 'partialMatrixSha', commit: { committer: { date: freshDate } } }] }),
+          getCombinedStatusForRef: async () => ({
+            data: {
+              statuses: [{
+                context: 'mutation-testing/stryker',
+                state: 'success',
+                description: 'Score: 99.50% (11/11 packages >= 95%) - LOW',
+                updated_at: freshDate
+              }]
+            }
+          })
+        },
+        actions: {
+          listWorkflowRuns: async () => ({ data: { workflow_runs: [] } })
+        }
+      }
+    };
+
+    const mockCore = createMockCore();
+    const result = await verifyMutationGate({ github: mockGithub, context: mockContext, core: mockCore });
+    assert.strictEqual(result.needsStryker, true, '11/11 packages (< 12) must trigger re-run');
+    assert.strictEqual(result.canProceed, false);
+    console.log('✅ Test 11 Passed: Incomplete 11-package status triggers 12-package Stryker run');
+  }
+
+  console.log('\n🎉 ALL 11 TESTS PASSED SUCCESSFULLY!');
 })();

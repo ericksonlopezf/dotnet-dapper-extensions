@@ -12,9 +12,6 @@ using Xunit;
 
 namespace EricksonLopez.DapperExtensions.Tests.Streaming;
 
-/// <summary>
-/// Unit tests for <see cref="DapperStreamingExtensions"/>.
-/// </summary>
 public sealed class DapperStreamingExtensionsTests : IDisposable
 {
     private readonly SqliteConnection _connection;
@@ -159,10 +156,11 @@ public sealed class DapperStreamingExtensionsTests : IDisposable
         var items = new List<string>();
         await foreach (var item in closedConnection.StreamAsync<string>("SELECT Val FROM ClosedTest"))
         {
+            closedConnection.State.Should().Be(ConnectionState.Open);
             items.Add(item);
         }
 
-        closedConnection.State.Should().Be(ConnectionState.Open);
+        closedConnection.State.Should().Be(ConnectionState.Closed);
         items.Should().ContainSingle().Which.Should().Be("Alpha");
     }
 

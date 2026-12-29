@@ -1,5 +1,7 @@
 // Copyright © Erickson Lopez. MIT License.
 using System;
+using System.Diagnostics;
+using System.Text;
 using System.Threading.Tasks;
 using EricksonLopez.DapperExtensions.Showcase.Levels.Level00_Conceptual;
 using EricksonLopez.DapperExtensions.Showcase.Levels.Level01_QuickStart;
@@ -16,27 +18,41 @@ using EricksonLopez.DapperExtensions.Showcase.Levels.Level11_ComprehensiveApiCov
 
 namespace EricksonLopez.DapperExtensions.Showcase;
 
-/// <summary>
-/// Main runner for the official EricksonLopez.DapperExtensions Showcase.
-/// </summary>
 public static class Program
 {
+    private static readonly ILevel[] _levels =
+    [
+        new ConceptualOverview(),
+        new QuickStartDemo(),
+        new ConfigurationDemo(),
+        new PaginationAndCrudDemo(),
+        new UnitOfWorkAndMultiMapDemo(),
+        new BulkOperationsDemo(),
+        new ResilienceAndSavepointDemo(),
+        new NativeAotAndPerformanceDemo(),
+        new CustomDetectorAndHandlerDemo(),
+        new OpenTelemetryAndHealthChecksDemo(),
+        new EnterprisePatternsDemo(),
+        new Level11_ComprehensiveApiCoverageDemo()
+    ];
+
     public static async Task<int> Main(string[] args)
     {
-        Console.OutputEncoding = System.Text.Encoding.UTF8;
-        Console.ForegroundColor = ConsoleColor.Cyan;
-        Console.WriteLine("""
-================================================================================
-   ERICKSONLOPEZ.DAPPEREXTENSIONS — SHOWCASE & OFFICIAL REFERENCE
-   "Raw SQL, Managed Infrastructure" — .NET 8 / 9 / 10 & Native AOT
-================================================================================
-""");
-        Console.ResetColor();
+        Console.OutputEncoding = Encoding.UTF8;
+        PrintBanner();
 
+        bool runAll = false;
         int? targetLevel = null;
+
         for (int i = 0; i < args.Length; i++)
         {
-            if ((args[i] == "--level" || args[i] == "-l") && i + 1 < args.Length && int.TryParse(args[i + 1], out var lvl))
+            if (args[i] is "--all" or "-a")
+            {
+                runAll = true;
+                break;
+            }
+
+            if (args[i] is "--level" or "-l" && i + 1 < args.Length && int.TryParse(args[i + 1], out var lvl))
             {
                 targetLevel = lvl;
                 break;
@@ -47,26 +63,15 @@ public static class Program
         {
             if (targetLevel.HasValue)
             {
-                await ExecuteLevelAsync(targetLevel.Value).ConfigureAwait(false);
+                return await RunSingleLevelAsync(targetLevel.Value).ConfigureAwait(false);
             }
-            else
+
+            if (runAll || Console.IsInputRedirected)
             {
-                // Run all levels sequentially
-                for (int lvl = 0; lvl <= 11; lvl++)
-                {
-                    await ExecuteLevelAsync(lvl).ConfigureAwait(false);
-                }
+                return await RunAllLevelsAsync().ConfigureAwait(false);
             }
 
-            Console.ForegroundColor = ConsoleColor.Green;
-            Console.WriteLine("""
-
-================================================================================
-  ✔ ALL SHOWCASE LEVELS EXECUTED SUCCESSFULLY
-================================================================================
-""");
-            Console.ResetColor();
-            return 0;
+            return await RunInteractiveMenuAsync().ConfigureAwait(false);
         }
         catch (Exception ex)
         {
@@ -77,49 +82,103 @@ public static class Program
         }
     }
 
-    private static async Task ExecuteLevelAsync(int level)
+    private static void PrintBanner()
     {
-        switch (level)
+        Console.ForegroundColor = ConsoleColor.Cyan;
+        Console.WriteLine("""
+================================================================================
+   ERICKSONLOPEZ.DAPPEREXTENSIONS — SHOWCASE & OFFICIAL REFERENCE
+   "Raw SQL, Managed Infrastructure" — .NET 10 & Native AOT
+================================================================================
+""");
+        Console.ResetColor();
+    }
+
+    private static async Task<int> RunSingleLevelAsync(int levelNumber)
+    {
+        foreach (var level in _levels)
         {
-            case 0:
-                await ConceptualOverview.RunAsync().ConfigureAwait(false);
-                break;
-            case 1:
-                await QuickStartDemo.RunAsync().ConfigureAwait(false);
-                break;
-            case 2:
-                await ConfigurationDemo.RunAsync().ConfigureAwait(false);
-                break;
-            case 3:
-                await PaginationAndCrudDemo.RunAsync().ConfigureAwait(false);
-                break;
-            case 4:
-                await UnitOfWorkAndMultiMapDemo.RunAsync().ConfigureAwait(false);
-                break;
-            case 5:
-                await BulkOperationsDemo.RunAsync().ConfigureAwait(false);
-                break;
-            case 6:
-                await ResilienceAndSavepointDemo.RunAsync().ConfigureAwait(false);
-                break;
-            case 7:
-                await NativeAotAndPerformanceDemo.RunAsync().ConfigureAwait(false);
-                break;
-            case 8:
-                await CustomDetectorAndHandlerDemo.RunAsync().ConfigureAwait(false);
-                break;
-            case 9:
-                await OpenTelemetryAndHealthChecksDemo.RunAsync().ConfigureAwait(false);
-                break;
-            case 10:
-                await EnterprisePatternsDemo.RunAsync().ConfigureAwait(false);
-                break;
-            case 11:
-                await Level11_ComprehensiveApiCoverageDemo.RunAsync().ConfigureAwait(false);
-                break;
-            default:
-                Console.WriteLine($"Unknown level: {level}. Valid levels: 0 to 11.");
-                break;
+            if (level.LevelNumber == levelNumber)
+            {
+                var sw = Stopwatch.StartNew();
+                await level.RunAsync().ConfigureAwait(false);
+                sw.Stop();
+                Console.WriteLine($"  [Timing] Level {level.LevelNumber:D2} ({level.Title}) completed in {sw.ElapsedMilliseconds} ms.");
+                return 0;
+            }
+        }
+
+        Console.ForegroundColor = ConsoleColor.Red;
+        Console.WriteLine($"Unknown level: {levelNumber}. Valid levels: 0 to {_levels.Length - 1}.");
+        Console.ResetColor();
+        return 1;
+    }
+
+    private static async Task<int> RunAllLevelsAsync()
+    {
+        var totalSw = Stopwatch.StartNew();
+
+        foreach (var level in _levels)
+        {
+            var levelSw = Stopwatch.StartNew();
+            await level.RunAsync().ConfigureAwait(false);
+            levelSw.Stop();
+            Console.WriteLine($"  [Timing] Level {level.LevelNumber:D2} ({level.Title}) completed in {levelSw.ElapsedMilliseconds} ms.");
+        }
+
+        totalSw.Stop();
+        Console.ForegroundColor = ConsoleColor.Green;
+        Console.WriteLine($"""
+
+================================================================================
+  ✔ ALL {_levels.Length} SHOWCASE LEVELS EXECUTED SUCCESSFULLY ({totalSw.ElapsedMilliseconds} ms total)
+================================================================================
+""");
+        Console.ResetColor();
+        return 0;
+    }
+
+    private static async Task<int> RunInteractiveMenuAsync()
+    {
+        while (true)
+        {
+            if (!Console.IsOutputRedirected)
+            {
+                Console.Clear();
+                PrintBanner();
+            }
+
+            Console.WriteLine("Select a Showcase level to execute:");
+            foreach (var level in _levels)
+            {
+                Console.WriteLine($"  [{level.LevelNumber,2}] {level.Title}");
+            }
+
+            Console.WriteLine("  [ A] Run all levels sequentially");
+            Console.WriteLine("  [ Q] Quit");
+            Console.Write("\nChoice: ");
+
+            var input = Console.ReadLine()?.Trim();
+            if (string.IsNullOrEmpty(input) || input.Equals("Q", StringComparison.OrdinalIgnoreCase))
+            {
+                return 0;
+            }
+
+            if (input.Equals("A", StringComparison.OrdinalIgnoreCase))
+            {
+                return await RunAllLevelsAsync().ConfigureAwait(false);
+            }
+
+            if (int.TryParse(input, out int selected))
+            {
+                await RunSingleLevelAsync(selected).ConfigureAwait(false);
+                Console.WriteLine("\nPress Enter to return to menu...");
+                Console.ReadLine();
+            }
+            else
+            {
+                Console.WriteLine($"Invalid selection '{input}'.");
+            }
         }
     }
 }

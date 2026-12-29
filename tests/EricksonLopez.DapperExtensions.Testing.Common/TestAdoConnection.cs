@@ -9,9 +9,6 @@ namespace EricksonLopez.DapperExtensions.Testing.Common;
 
 #pragma warning disable CS8765, CS8767, CS8766, CS8769, CA1010, CA1816, CA1034, CA1711
 
-/// <summary>
-/// Reusable ADO.NET connection test double for testing extensions without a live database engine.
-/// </summary>
 public class TestAdoConnection : DbConnection, IAsyncDisposable
 {
     private ConnectionState _state;

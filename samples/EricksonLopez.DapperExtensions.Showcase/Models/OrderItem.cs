@@ -3,9 +3,6 @@ using EricksonLopez.DapperExtensions;
 
 namespace EricksonLopez.DapperExtensions.Showcase.Models;
 
-/// <summary>
-/// Order line item entity decorated with [SqlEntity].
-/// </summary>
 [SqlEntity(TableName = "order_items")]
 public partial class OrderItem
 {

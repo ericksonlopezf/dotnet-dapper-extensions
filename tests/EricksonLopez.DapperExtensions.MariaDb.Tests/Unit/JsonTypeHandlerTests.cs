@@ -93,7 +93,7 @@ public sealed class JsonTypeHandlerTests
     private sealed record RegisteredItem(string Tag, int Count);
 
     [Fact]
-    public void RegisterJsonHandler_RegistersHandlerInSqlMapper()
+    public void RegisterJsonHandler_ValidType_RegistersHandlerInSqlMapper()
     {
         MariaDbTypeHandlerRegistrar.RegisterJsonHandler<RegisteredItem>();
         using var connection = new Microsoft.Data.Sqlite.SqliteConnection("Data Source=:memory:");
@@ -103,5 +103,30 @@ public sealed class JsonTypeHandlerTests
         parameters.Add("item", item);
         var json = connection.ExecuteScalar<string>("SELECT @item", parameters);
         json.Should().Contain("\"tag\":\"active\"");
+    }
+
+    [Fact]
+    public void JsonTypeHandler_NullGuardsEmptyByteAndReadOnlyMemoryAndCharArray_WorkAsContracted()
+    {
+        var actNullInfo = () => new JsonTypeHandler<UserProfile>(null!);
+        actNullInfo.Should().Throw<ArgumentNullException>().WithParameterName("jsonTypeInfo");
+
+        var actRegNull = () => MariaDbTypeHandlerRegistrar.RegisterJsonHandler<UserProfile>(null!);
+        actRegNull.Should().Throw<ArgumentNullException>().WithParameterName("jsonTypeInfo");
+
+        var handler = new JsonTypeHandler<UserProfile>();
+        var actNullParam = () => handler.SetValue(null!, new UserProfile("A", 1, true));
+        actNullParam.Should().Throw<ArgumentNullException>().WithParameterName("parameter");
+
+        handler.Parse(Array.Empty<byte>()).Should().BeNull();
+        handler.Parse(ReadOnlyMemory<byte>.Empty).Should().BeNull();
+        handler.Parse("   ".ToCharArray()).Should().BeNull();
+        handler.Parse("   ").Should().BeNull();
+        handler.Parse(new UserProfile("Direct", 9, false)).Should().Be(new UserProfile("Direct", 9, false));
+
+        var validBytes = System.Text.Encoding.UTF8.GetBytes("{\"displayName\":\"Mem\",\"age\":30,\"isVerified\":true}");
+        handler.Parse(validBytes).Should().Be(new UserProfile("Mem", 30, true));
+        handler.Parse(new ReadOnlyMemory<byte>(validBytes)).Should().Be(new UserProfile("Mem", 30, true));
+        handler.Parse("{\"displayName\":\"Chars\",\"age\":31,\"isVerified\":false}".ToCharArray()).Should().Be(new UserProfile("Chars", 31, false));
     }
 }

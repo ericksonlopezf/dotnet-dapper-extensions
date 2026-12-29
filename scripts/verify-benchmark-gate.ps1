@@ -1,10 +1,10 @@
-﻿# Copyright © Erickson Lopez. MIT License.
-# ─────────────────────────────────────────────────────────────────────────────
+# Copyright (c) Erickson Lopez. MIT License.
+# -----------------------------------------------------------------------------
 # Automated Benchmark Regression Quality Gate
 # Validates BenchmarkDotNet JSON reports against strict ecosystem invariants:
 #   1. Heap Invariant (Zero-Allocation): Hot-path combinators must allocate 0 B.
 #   2. Latency Threshold: Mean latency must not regress > 5% vs baseline.json.
-# ─────────────────────────────────────────────────────────────────────────────
+# -----------------------------------------------------------------------------
 
 [CmdletBinding()]
 param (
@@ -56,8 +56,8 @@ if (-not (Test-Path $ReportDir)) {
 
 $reportFiles = @()
 if (Test-Path $ReportDir) {
-    $reportFiles = Get-ChildItem -Path $ReportDir -Filter "*report*.json" -Recurse -File -ErrorAction SilentlyContinue |
-        Where-Object { $_.FullName -notmatch "baseline\.json$" }
+    $reportFiles = @(Get-ChildItem -Path $ReportDir -Filter "*report*.json" -Recurse -File -ErrorAction SilentlyContinue |
+        Where-Object { $_.FullName -notmatch "baseline\.json$" })
 }
 
 if ($reportFiles.Count -eq 0) {
@@ -100,8 +100,12 @@ foreach ($file in $reportFiles) {
                 $allocBytes = Get-PropValue $memory "BytesAllocatedPerOperation"
             }
 
-            # Key by Method and FullName
+            $paramInfo = Get-PropValue $b "Parameters" ""
+            $entryKey = if (-not [string]::IsNullOrWhiteSpace([string]$paramInfo)) { "$method ($paramInfo)" } else { $method }
+
+            # Key by parameterized entryKey, Method, and FullName
             $entry = [PSCustomObject]@{
+                EntryKey       = $entryKey
                 Method         = $method
                 FullName       = $fullName
                 MeanNs         = if ($null -ne $mean) { [double]$mean } else { $null }
@@ -109,8 +113,11 @@ foreach ($file in $reportFiles) {
                 File           = $file.Name
             }
 
-            $currentBenchmarks[$method] = $entry
-            if ($fullName -ne $method) {
+            $currentBenchmarks[$entryKey] = $entry
+            if (-not $currentBenchmarks.ContainsKey($method)) {
+                $currentBenchmarks[$method] = $entry
+            }
+            if ($fullName -ne $method -and $fullName -ne $entryKey) {
                 $currentBenchmarks[$fullName] = $entry
             }
         }
@@ -119,7 +126,8 @@ foreach ($file in $reportFiles) {
     }
 }
 
-Write-Host "[INFO] Parsed $($currentBenchmarks.Keys.Count / 2) distinct benchmark operation(s).`n" -ForegroundColor Cyan
+$uniqueMethods = @($currentBenchmarks.Values | Sort-Object -Property EntryKey -Unique)
+Write-Host "[INFO] Parsed $($uniqueMethods.Count) distinct benchmark operation(s).`n" -ForegroundColor Cyan
 
 # 3. Load Baseline if present
 $baseline = @{}
@@ -165,7 +173,7 @@ if (Test-Path $BaselinePath) {
             $hasBaseline = ($baseline.Keys.Count -gt 0)
         }
     } catch {
-        Write-Host "::warning::Could not parse baseline file $BaselinePath: $($_.Exception.Message)" -ForegroundColor Yellow
+        Write-Host "::warning::Could not parse baseline file ${BaselinePath}: $($_.Exception.Message)" -ForegroundColor Yellow
     }
 }
 
@@ -180,10 +188,8 @@ $violations = [System.Collections.Generic.List[string]]::new()
 $warnings = [System.Collections.Generic.List[string]]::new()
 $evaluatedResults = [System.Collections.Generic.List[PSCustomObject]]::new()
 
-$uniqueMethods = $currentBenchmarks.Values | Sort-Object -Property Method -Unique
-
 foreach ($item in $uniqueMethods) {
-    $methodName = $item.Method
+    $methodName = if ($baseline.ContainsKey($item.EntryKey)) { $item.EntryKey } else { $item.Method }
     $allocBytes = $item.AllocatedBytes
     $meanNs = $item.MeanNs
     $baseRecord = if ($baseline.ContainsKey($methodName)) { $baseline[$methodName] } elseif ($baseline.ContainsKey($item.FullName)) { $baseline[$item.FullName] } else { $null }
@@ -197,10 +203,12 @@ foreach ($item in $uniqueMethods) {
     # Rule 1: Heap Invariant (Zero-Allocation on Hot Path)
     if ($isZeroAllocRequired) {
         if ($null -eq $allocBytes) {
-            # Memory was not tracked for this benchmark
-            $details += "MemoryDiagnoser not captured. "
+            $violMsg = "[FAIL] Zero-allocation invariant UNVERIFIED: Method '$methodName' requires 0 B but MemoryDiagnoser data was not captured."
+            $violations.Add($violMsg)
+            $status = "FAIL (Missing MemoryDiagnoser)"
+            $details += "MemoryDiagnoser not captured (Required for 0 B invariant). "
         } elseif ($allocBytes -gt 0) {
-            $violMsg = "❌ Zero-allocation invariant VIOLATED: Method '$methodName' allocated $allocBytes B (Expected: 0 B)."
+            $violMsg = "[FAIL] Zero-allocation invariant VIOLATED: Method '$methodName' allocated $allocBytes B (Expected: 0 B)."
             $violations.Add($violMsg)
             $status = "FAIL (Allocations > 0B)"
             $details += "Allocated: $allocBytes B (Expected: 0 B). "
@@ -214,7 +222,12 @@ foreach ($item in $uniqueMethods) {
     }
 
     # Rule 2: Latency Regression vs Baseline
-    if ($hasBaseline -and ($baseline.ContainsKey($methodName) -or $baseline.ContainsKey($item.FullName))) {
+    if ($null -eq $meanNs -or [double]::IsNaN($meanNs)) {
+        $naMsg = "[FAIL] Benchmark measurement invalid: '$methodName' reported null/NaN mean latency."
+        $violations.Add($naMsg)
+        $status = "FAIL (Invalid Mean)"
+        $details += "Latency: N/A (measurement failed). "
+    } elseif ($hasBaseline -and ($baseline.ContainsKey($methodName) -or $baseline.ContainsKey($item.FullName))) {
         $baseRecord = if ($baseline.ContainsKey($methodName)) { $baseline[$methodName] } else { $baseline[$item.FullName] }
         $baseMean = Get-PropValue $baseRecord "MeanNs"
 
@@ -222,7 +235,7 @@ foreach ($item in $uniqueMethods) {
             $deltaPct = (($meanNs - $baseMean) / $baseMean) * 100.0
 
             if ($deltaPct -gt $MaxLatencyRegressionPercent) {
-                $regMsg = "⚠️ Latency regressed: '$methodName' took $($meanNs.ToString('F2')) ns vs baseline $($baseMean.ToString('F2')) ns (+$(($deltaPct).ToString('F1'))% > +$MaxLatencyRegressionPercent%)."
+                $regMsg = "[WARN] Latency regressed: '$methodName' took $($meanNs.ToString('F2')) ns vs baseline $($baseMean.ToString('F2')) ns (+$(($deltaPct).ToString('F1'))% > +$MaxLatencyRegressionPercent%)."
                 $violations.Add($regMsg)
                 $status = "FAIL (Latency Regression)"
                 $details += "Latency: +$(($deltaPct).ToString('F1'))% (+$MaxLatencyRegressionPercent% limit). "
@@ -242,6 +255,23 @@ foreach ($item in $uniqueMethods) {
     })
 }
 
+if ($hasBaseline) {
+    foreach ($baseKey in ($baseline.Keys | Sort-Object)) {
+        if (-not $currentBenchmarks.ContainsKey($baseKey)) {
+            $missingMsg = "[FAIL] Baseline benchmark missing from results: '$baseKey' was not executed or not found in reports."
+            $violations.Add($missingMsg)
+            $evaluatedResults.Add([PSCustomObject]@{
+                Method         = $baseKey
+                ZeroAllocReq   = "N/A"
+                AllocatedBytes = "N/A"
+                MeanNs         = "MISSING"
+                Status         = "FAIL (Missing Benchmark)"
+                Details        = "Benchmark defined in baseline.json was not found in report output."
+            })
+        }
+    }
+}
+
 # 5. Output Console Table
 Write-Host "`n============================================================" -ForegroundColor Magenta
 Write-Host "  BENCHMARK QUALITY GATE EVALUATION REPORT" -ForegroundColor Magenta
@@ -253,12 +283,12 @@ $evaluatedResults | Format-Table -Property Method, ZeroAllocReq, AllocatedBytes,
 $summaryFile = $env:GITHUB_STEP_SUMMARY
 if (-not [string]::IsNullOrWhiteSpace($summaryFile) -and (Test-Path (Split-Path -Parent $summaryFile) -ErrorAction SilentlyContinue)) {
     $sb = [System.Text.StringBuilder]::new()
-    [void]$sb.AppendLine("## ⚡ Benchmark Regression Quality Gate Report")
+    [void]$sb.AppendLine("## Benchmark Regression Quality Gate Report")
     [void]$sb.AppendLine("")
     [void]$sb.AppendLine("| Rule | Invariant | Policy | Result |")
     [void]$sb.AppendLine("|---|---|---|---|")
-    [void]$sb.AppendLine("| **Rule 1 (Heap)** | Zero-Allocation on Hot Path (`$ZeroAllocPattern`) | Must allocate **0 B** | $(if ($violations | Where-Object { $_ -match "Zero-allocation" }) { "❌ **FAILED**" } else { "✅ **PASSED**" }) |")
-    [void]$sb.AppendLine("| **Rule 2 (Latency)** | Nanosecond Regression vs Baseline | Max **+$MaxLatencyRegressionPercent%** | $(if ($violations | Where-Object { $_ -match "Latency" }) { "❌ **FAILED**" } else { "✅ **PASSED**" }) |")
+    [void]$sb.AppendLine("| **Rule 1 (Heap)** | Zero-Allocation on Hot Path (`$ZeroAllocPattern`) | Must allocate **0 B** | $(if ($violations | Where-Object { $_ -match "Zero-allocation" }) { "[FAIL] **FAILED**" } else { "[OK] **PASSED**" }) |")
+    [void]$sb.AppendLine("| **Rule 2 (Latency)** | Nanosecond Regression vs Baseline | Max **+$MaxLatencyRegressionPercent%** | $(if ($violations | Where-Object { $_ -match "Latency" }) { "[FAIL] **FAILED**" } else { "[OK] **PASSED**" }) |")
     [void]$sb.AppendLine("")
     [void]$sb.AppendLine("### Evaluated Benchmark Results ($($evaluatedResults.Count) operations)")
     [void]$sb.AppendLine("")
@@ -266,13 +296,13 @@ if (-not [string]::IsNullOrWhiteSpace($summaryFile) -and (Test-Path (Split-Path 
     [void]$sb.AppendLine("|---|:---:|:---:|:---:|:---:|")
 
     foreach ($res in $evaluatedResults) {
-        $statusIcon = if ($res.Status -eq "PASS") { "✅ PASS" } else { "❌ $($res.Status)" }
+        $statusIcon = if ($res.Status -eq "PASS") { "[OK] PASS" } else { "[FAIL] $($res.Status)" }
         [void]$sb.AppendLine("| `$($res.Method)` | $($res.ZeroAllocReq) | $($res.AllocatedBytes) | $($res.MeanNs) | $statusIcon |")
     }
 
     if ($violations.Count -gt 0) {
         [void]$sb.AppendLine("")
-        [void]$sb.AppendLine("### ❌ Violations Detected")
+        [void]$sb.AppendLine("### [FAIL] Violations Detected")
         foreach ($v in $violations) {
             [void]$sb.AppendLine("- $v")
         }
@@ -284,13 +314,13 @@ if (-not [string]::IsNullOrWhiteSpace($summaryFile) -and (Test-Path (Split-Path 
 # 7. Final Verdict and Exit Code
 Write-Host "============================================================" -ForegroundColor Magenta
 if ($violations.Count -gt 0) {
-    Write-Host "❌ BENCHMARK GATE FAILED: $($violations.Count) violation(s) detected:`n" -ForegroundColor Red
+    Write-Host "[FAIL] BENCHMARK GATE FAILED: $($violations.Count) violation(s) detected:`n" -ForegroundColor Red
     foreach ($v in $violations) {
         Write-Host "  $v" -ForegroundColor Red
         Write-Host "::error::$v"
     }
     exit 1
 } else {
-    Write-Host "✅ BENCHMARK GATE PASSED: All zero-allocation invariants and latency thresholds verified successfully." -ForegroundColor Green
+    Write-Host "[OK] BENCHMARK GATE PASSED: All zero-allocation invariants and latency thresholds verified successfully." -ForegroundColor Green
     exit 0
 }

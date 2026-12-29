@@ -2,9 +2,6 @@
 
 namespace EricksonLopez.DapperExtensions.Showcase.Models;
 
-/// <summary>
-/// Domain enumeration for supported payment methods.
-/// </summary>
 public enum PaymentMethod
 {
     CreditCard = 1,

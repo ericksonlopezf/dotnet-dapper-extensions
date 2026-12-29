@@ -4,7 +4,7 @@ A curated collection of production-ready recipes demonstrating common data acces
 
 ---
 
-## 🍳 Table of Contents
+## Table of Contents
 
 1. [Recipe 1: Transactional Outbox Pattern with Unit of Work (ADR-016)](#recipe-1-transactional-outbox-pattern-with-unit-of-work-adr-016)
 2. [Recipe 2: Multi-Entity Relational Aggregate Hydration (1:N Deduplication)](#recipe-2-multi-entity-relational-aggregate-hydration-1n-deduplication)
@@ -28,42 +28,57 @@ A curated collection of production-ready recipes demonstrating common data acces
 Atomically persist a domain entity change and enqueue its corresponding integration event in a single database transaction, ensuring zero dual-write inconsistency and automatic rollback on failure.
 
 ### Solution
-Wrap the business logic and event insertion inside `WithUnitOfWorkAsync` or within a Polly v8 `ResiliencePipeline` wrapping `BeginUnitOfWorkAsync` per ADR-016.
+Wrap connection acquisition, `BeginUnitOfWorkAsync`, entity persistence, outbox insertion, and `CommitAsync` inside an `IResiliencePipeline` (`SqlResilienceDefaults.ForPostgreSqlPipeline()`) per ADR-016, using source-generated `JsonSerializerContext` for Native AOT payload serialization.
 
 ### Complete Code
 ```csharp
 using System;
 using System.Data;
+using System.Data.Common;
+using System.Globalization;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using System.Threading;
 using System.Threading.Tasks;
 using Dapper;
 using EricksonLopez.DapperExtensions.Resilience;
 using EricksonLopez.DapperExtensions.UnitOfWork;
+using EricksonLopez.Resilience;
+
+public sealed record OrderPlacedPayload(long OrderId, string OrderNumber, decimal TotalAmount);
+
+[JsonSerializable(typeof(OrderPlacedPayload))]
+internal sealed partial class OutboxJsonContext : JsonSerializerContext
+{
+}
 
 public sealed class OrderAppService
 {
-    private readonly IDbConnection _connection;
+    private readonly Func<CancellationToken, ValueTask<DbConnection>> _connectionFactory;
+    private readonly IResiliencePipeline _pipeline;
 
-    public OrderAppService(IDbConnection connection) => _connection = connection;
+    public OrderAppService(
+        Func<CancellationToken, ValueTask<DbConnection>> connectionFactory,
+        IResiliencePipeline? pipeline = null)
+    {
+        _connectionFactory = connectionFactory;
+        _pipeline = pipeline ?? SqlResilienceDefaults.ForPostgreSqlPipeline();
+    }
 
     public async Task PlaceOrderAsync(Order order, CancellationToken cancellationToken = default)
     {
-        // Use IResiliencePipeline canonical API (ADR-017)
-        var pipeline = SqlResilienceDefaults.ForPostgreSqlPipeline();
-
-        // ADR-016: Polly resilience wraps the entire transactional unit
-        await pipeline.ExecuteAsync(async ct =>
+        // ADR-016: Resilience pipeline wraps connection acquisition and the entire transactional unit
+        await _pipeline.ExecuteAsync(async ct =>
         {
-            await using var uow = await _connection.BeginUnitOfWorkAsync(IsolationLevel.ReadCommitted, ct);
+            await using var connection = await _connectionFactory(ct);
+            await using var uow = await connection.BeginUnitOfWorkAsync(IsolationLevel.ReadCommitted, ct);
 
-            // 1. Persist Domain Entity
             const string insertOrderSql = """
                 INSERT INTO orders (id, customer_id, order_number, status, total_amount, order_date)
                 VALUES (@Id, @CustomerId, @OrderNumber, @Status, @TotalAmount, @OrderDate);
                 """;
 
-            await _connection.ExecuteAsync(new CommandDefinition(
+            await connection.ExecuteAsync(new CommandDefinition(
                 insertOrderSql,
                 new
                 {
@@ -72,32 +87,32 @@ public sealed class OrderAppService
                     order.OrderNumber,
                     Status = order.Status.ToString(),
                     order.TotalAmount,
-                    OrderDate = order.OrderDate.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture)
+                    OrderDate = order.OrderDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture)
                 },
                 transaction: uow.Transaction,
                 cancellationToken: ct));
 
-            // 2. Persist Atomic Outbox Event
             const string insertOutboxSql = """
                 INSERT INTO outbox_messages (id, message_type, payload, status, created_at)
                 VALUES (@Id, @MessageType, @Payload, 'Pending', @CreatedAt);
                 """;
 
-            var outboxMessage = new
-            {
-                Id = Guid.NewGuid().ToString(),
-                MessageType = "OrderPlacedDomainEvent",
-                Payload = JsonSerializer.Serialize(new { order.Id, order.OrderNumber, order.TotalAmount }),
-                CreatedAt = DateTime.UtcNow.ToString("o", System.Globalization.CultureInfo.InvariantCulture)
-            };
+            var payloadJson = JsonSerializer.Serialize(
+                new OrderPlacedPayload(order.Id, order.OrderNumber, order.TotalAmount),
+                OutboxJsonContext.Default.OrderPlacedPayload);
 
-            await _connection.ExecuteAsync(new CommandDefinition(
+            await connection.ExecuteAsync(new CommandDefinition(
                 insertOutboxSql,
-                outboxMessage,
+                new
+                {
+                    Id = Guid.NewGuid().ToString(),
+                    MessageType = "OrderPlacedDomainEvent",
+                    Payload = payloadJson,
+                    CreatedAt = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture)
+                },
                 transaction: uow.Transaction,
                 cancellationToken: ct));
 
-            // Commit atomic transaction
             await uow.CommitAsync(ct);
         }, cancellationToken);
     }
@@ -105,24 +120,26 @@ public sealed class OrderAppService
 ```
 
 ### Explanation
-`BeginUnitOfWorkAsync` opens a transaction and returns an `IUnitOfWork` implementing `IAsyncDisposable`. If an exception occurs before `CommitAsync` is reached, `DisposeAsync` rolls back the transaction deterministically.
+`BeginUnitOfWorkAsync` opens a transaction and returns an `IUnitOfWork` implementing `IAsyncDisposable`. If any transient exception occurs before `CommitAsync`, `DisposeAsync` rolls back and closes the owned connection before the outer `IResiliencePipeline` executes the next retry attempt on a fresh connection.
 
 ### Best Practices
-- Always pass `uow.Transaction` to every Dapper command inside the scope.
-- Wrap the entire Unit of Work inside the Polly pipeline (ADR-016).
+- Always pass `uow.Transaction` and `CancellationToken` into every `CommandDefinition` inside the scope.
+- Wrap the entire Unit of Work inside a shared singleton `IResiliencePipeline` (ADR-016).
+- Use a source-generated `JsonSerializerContext` for outbox payloads to preserve Native AOT compatibility.
 
-### Common Errors
-- *Error:* Calling Polly retry inside `BeginUnitOfWorkAsync` without savepoints, causing poisoned transaction states.
+### Common Pitfalls
+- Calling retry policies inside an already-open `BeginUnitOfWorkAsync` without savepoints, causing PostgreSQL `SQLSTATE 25P02` aborted transaction poisoning.
+- Reusing a broken `DbConnection` across retry attempts instead of acquiring a fresh connection per attempt.
 
 ---
 
 ## Recipe 2: Multi-Entity Relational Aggregate Hydration (1:N Deduplication)
 
 ### Problem
-Query an aggregate root with nested child collections via SQL `LEFT JOIN` without generating duplicate root instances or allocating manual dictionary boilerplate.
+Query an aggregate root with nested child collections via SQL `LEFT JOIN` without generating duplicate root instances or triggering runtime reflection in Native AOT.
 
 ### Solution
-Use `MultiMapBuilder<TReturn>` or Dapper multi-mapping with aggregate deduplication.
+Use `MultiMapBuilder<TReturn>.FromCompiled(SqlResult)` with `[SqlEntity]` partial models and `QueryCompiledGroupedAsync<TKey>` for zero-reflection root deduplication.
 
 ### Complete Code
 ```csharp
@@ -130,84 +147,85 @@ using System.Collections.Generic;
 using System.Data;
 using System.Threading;
 using System.Threading.Tasks;
-using Dapper;
+using EricksonLopez.DapperExtensions.MultiMap;
+using EricksonLopez.SqlBuilder.Abstractions;
 
 public static async Task<IEnumerable<Order>> GetOrdersWithLinesAsync(
-    IDbConnection connection, 
-    long customerId, 
+    IDbConnection connection,
+    long customerId,
     CancellationToken ct = default)
 {
     const string sql = """
-        SELECT 
-            o.id AS Id, o.customer_id AS CustomerId, o.order_number AS OrderNumber,
-            o.status AS Status, o.total_amount AS TotalAmount,
-            i.id AS Id, i.order_id AS OrderId, i.product_id AS ProductId,
-            i.product_name AS ProductName, i.quantity AS Quantity, i.unit_price AS UnitPrice
+        SELECT o.id AS Id, o.customer_id AS CustomerId, o.order_number AS OrderNumber,
+               o.status AS Status, o.payment_method AS PaymentMethod,
+               o.total_amount AS TotalAmount, o.order_date AS OrderDate,
+               i.id AS ItemSplit, i.id AS Id, i.order_id AS OrderId,
+               i.product_id AS ProductId, i.product_name AS ProductName,
+               i.quantity AS Quantity, i.unit_price AS UnitPrice
         FROM orders o
-        LEFT JOIN order_items i ON o.id = i.order_id
-        WHERE o.customer_id = @CustomerId;
+        LEFT JOIN order_items i ON i.order_id = o.id
+        WHERE o.customer_id = @CustomerId
+        ORDER BY o.id, i.id;
         """;
 
-    var lookup = new Dictionary<long, Order>();
+    var compiled = new SqlResult(sql, new Dictionary<string, object?> { ["CustomerId"] = customerId });
 
-    await connection.QueryAsync<Order, OrderItem, Order>(
-        new CommandDefinition(sql, new { CustomerId = customerId }, cancellationToken: ct),
-        (order, item) =>
+    return await MultiMapBuilder<Order>
+        .FromCompiled(compiled)
+        .Map<OrderItem>("ItemSplit", (order, item) =>
         {
-            if (!lookup.TryGetValue(order.Id, out var existingOrder))
+            if (item is not null && item.Id > 0)
             {
-                existingOrder = order;
-                lookup.Add(existingOrder.Id, existingOrder);
+                order.Items.Add(item);
             }
 
-            if (item != null && item.Id > 0)
-            {
-                existingOrder.Items.Add(item);
-            }
-
-            return existingOrder;
-        },
-        splitOn: "Id");
-
-    return lookup.Values;
+            return order;
+        })
+        .QueryCompiledGroupedAsync(connection, o => o.Id, cancellationToken: ct);
 }
 ```
 
 ### Explanation
-`splitOn: "Id"` marks the column boundary in the result set where Dapper stops mapping the `Order` root and begins mapping the `OrderItem` child.
+`FromCompiled(SqlResult)` bypasses runtime AST compilation for 100% Native AOT safety. `SlicedDataReader` partitions the result set at `"ItemSplit"`, skips `DBNull` child slices from `LEFT JOIN`, hydrates `[SqlEntity]` models via `GetMultiMapReaderFactory()`, and deduplicates roots in a dictionary keyed by `o.Id`.
 
 ### Best Practices
-- Ensure primary keys and join keys are indexed.
-- Use `LEFT JOIN` when aggregates might have zero child items.
+- Decorate both root (`Order`) and child (`OrderItem`) partial types with `[SqlEntity]` so `MultiMapBuilder<T>` resolves compile-time mappers.
+- Use `LEFT JOIN` with an explicit split alias column (e.g., `i.id AS ItemSplit`) so roots with zero children still hydrate cleanly.
+
+### Common Pitfalls
+- Omitting the `splitOn` column from the SQL projection, which causes `ArgumentException` when `SlicedDataReader` scans for the split boundary.
+- Calling `QueryGroupedAsync` with a runtime `ISqlCompiler` in strict Native AOT builds instead of `FromCompiled` + `QueryCompiledGroupedAsync`.
 
 ---
 
 ## Recipe 3: High-Throughput Bulk Ingestion in PostgreSQL (UNNEST)
 
 ### Problem
-Ingest 50,000+ records into PostgreSQL in sub-second time without issuing 50,000 round-trips.
+Ingest 50,000+ records into PostgreSQL in sub-second time without issuing 50,000 round-trips or risking silent `NULL` padding across mismatched column arrays.
 
 ### Solution
-Use `BulkParameters.From<T>()` and `BulkExtensions.BulkInsertAsync` with PostgreSQL `UNNEST`.
+Use `BulkParameters.From<T>()` and `BulkExtensions.BulkUpsertAsync` with PostgreSQL `UNNEST`.
 
 ### Complete Code
 ```csharp
 using System.Collections.Generic;
 using System.Data.Common;
+using System.Threading;
 using System.Threading.Tasks;
 using EricksonLopez.DapperExtensions.PostgreSql.Bulk;
 using NpgsqlTypes;
 
-public static async Task BulkIngestProductsAsync(
-    DbConnection connection, 
-    IReadOnlyList<Product> products)
+public static async Task<int> BulkIngestProductsAsync(
+    DbConnection connection,
+    IReadOnlyList<Product> products,
+    CancellationToken ct = default)
 {
     var parameters = BulkParameters.From(products)
-        .Add("Ids",        p => p.Id,            NpgsqlDbType.Bigint)
-        .Add("Skus",       p => p.Sku,           NpgsqlDbType.Text)
-        .Add("Names",      p => p.Name,          NpgsqlDbType.Text)
-        .Add("Prices",     p => p.Price,         NpgsqlDbType.Numeric)
-        .Add("StockQtys",  p => p.StockQuantity, NpgsqlDbType.Integer)
+        .Add("Ids",       p => p.Id,            NpgsqlDbType.Bigint)
+        .Add("Skus",      p => p.Sku,           NpgsqlDbType.Text)
+        .Add("Names",     p => p.Name,          NpgsqlDbType.Text)
+        .Add("Prices",    p => p.Price,         NpgsqlDbType.Numeric)
+        .Add("StockQtys", p => p.StockQuantity, NpgsqlDbType.Integer)
         .Build();
 
     const string sql = """
@@ -219,33 +237,43 @@ public static async Task BulkIngestProductsAsync(
             stock_quantity = EXCLUDED.stock_quantity;
         """;
 
-    await connection.BulkUpsertAsync(sql, parameters);
+    return await connection.BulkUpsertAsync(sql, parameters, cancellationToken: ct);
 }
 ```
 
 ### Explanation
-PostgreSQL `UNNEST` treats array parameters as temporary column vectors, executing the entire insertion as a single atomic query.
+`BulkParameters<T>` projects each column into a strongly-typed array `NpgsqlParameter` (`NpgsqlDbType.Array | dbType`). `BulkExtensions.BulkUpsertAsync` verifies that all array lengths match identically and executes the command in a single network round-trip.
+
+### Best Practices
+- Keep batch sizes between 5,000 and 20,000 rows per `UNNEST` call to balance network payload size and WAL write throughput.
+- Serialize nested collections as `NpgsqlDbType.Jsonb` rather than multidimensional arrays.
+
+### Common Pitfalls
+- Passing nested arrays (`T[][]`) to `BulkParameters<T>.Add`, which is rejected with `ArgumentException` because PostgreSQL `UNNEST` flattens multidimensional arrays across rows.
+- Passing hand-built `NpgsqlParameter[]` arrays of unequal lengths, which triggers an immediate `ArgumentException` guard.
 
 ---
 
 ## Recipe 4: Streaming Binary Bulk Copy in SQL Server (SqlBulkCopy)
 
 ### Problem
-Stream large datasets into SQL Server with maximum IO throughput and minimal memory overhead.
+Stream large datasets into SQL Server with maximum I/O throughput, constraint enforcement, and minimal memory overhead.
 
 ### Solution
-Use `BulkDataTableBuilder.From<T>()` and `BulkExtensions.BulkInsertAsync`.
+Use `BulkDataTableBuilder.From<T>()` and `BulkExtensions.BulkInsertAsync` with `SqlBulkCopyOptions`.
 
 ### Complete Code
 ```csharp
 using System.Collections.Generic;
+using System.Threading;
 using System.Threading.Tasks;
 using EricksonLopez.DapperExtensions.SqlServer.Bulk;
 using Microsoft.Data.SqlClient;
 
-public static async Task BulkCopyCustomersAsync(
-    SqlConnection connection, 
-    IReadOnlyList<Customer> customers)
+public static async Task<int> BulkCopyCustomersAsync(
+    SqlConnection connection,
+    IReadOnlyList<Customer> customers,
+    CancellationToken ct = default)
 {
     var dataTable = BulkDataTableBuilder.From(customers)
         .Column("id",        c => c.Id)
@@ -254,74 +282,100 @@ public static async Task BulkCopyCustomersAsync(
         .Column("tier",      c => c.Tier.ToString())
         .Build();
 
-    await connection.BulkInsertAsync(
-        destinationTableName: "dbo.customers", 
-        dataTable: dataTable, 
-        batchSize: 5000, 
-        bulkCopyTimeout: 60);
+    return await connection.BulkInsertAsync(
+        destinationTableName: "dbo.customers",
+        dataTable: dataTable,
+        copyOptions: SqlBulkCopyOptions.CheckConstraints,
+        batchSize: 5000,
+        bulkCopyTimeout: 60,
+        cancellationToken: ct);
 }
 ```
+
+### Explanation
+`BulkDataTableBuilder<T>` constructs a typed `DataTable` schema matching the destination columns (unwrapping `Nullable<T>` and mapping `null` to `DBNull.Value`). `BulkInsertAsync` validates the T-SQL table name, maps columns by name, and streams rows over TDS via `SqlBulkCopy`.
+
+### Best Practices
+- Pass `SqlBulkCopyOptions.CheckConstraints` when bypassing `SqlBulkCopy` default constraint skipping is undesirable.
+- Open the `SqlConnection` explicitly if executing multiple sequential bulk operations within the same caller scope.
+
+### Common Pitfalls
+- Supplying a non-`SqlConnection` or mismatched non-`SqlTransaction`, which throws `ArgumentException` rather than silently downgrading.
+- Misspelling `DataTable` column names relative to the destination SQL Server table schema.
 
 ---
 
 ## Recipe 5: Multi-Row Parameterized Batching in SQLite, MySQL & MariaDB
 
 ### Problem
-Perform batch inserts in SQLite, MySQL, or MariaDB without constructing SQL strings manually.
+Perform large batch inserts in SQLite, MySQL, or MariaDB without constructing SQL strings manually or exceeding provider bind-parameter limits.
 
 ### Solution
-Use `BulkBuilder.From<T>()` and `BulkExtensions.BulkInsertAsync`.
+Use `BulkBuilder.From<T>()` with `.BatchSize(...)` and `BulkExtensions.BulkInsertAsync(builder)` (or `BulkUpsertAsync`).
 
 ### Complete Code
 ```csharp
 using System.Collections.Generic;
 using System.Data;
 using System.Globalization;
+using System.Threading;
 using System.Threading.Tasks;
 using EricksonLopez.DapperExtensions.Sqlite.Bulk;
 
-public static async Task BatchInsertProductsAsync(
-    IDbConnection connection, 
-    IReadOnlyList<Product> products)
+public static async Task<int> BatchInsertProductsAsync(
+    IDbConnection connection,
+    IReadOnlyList<Product> products,
+    CancellationToken ct = default)
 {
-    var (sql, parameters) = BulkBuilder.From(products)
+    var builder = BulkBuilder.From(products)
         .Table("products")
+        .BatchSize(500)
         .Column("sku", p => p.Sku)
         .Column("name", p => p.Name)
         .Column("price", p => p.Price)
         .Column("stock_quantity", p => p.StockQuantity)
         .Column("is_active", p => p.IsActive ? 1 : 0)
-        .Column("release_date", p => p.ReleaseDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture))
-        .Build();
+        .Column("release_date", p => p.ReleaseDate.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture));
 
-    await connection.BulkInsertAsync(sql, parameters);
+    return await connection.BulkInsertAsync(builder, cancellationToken: ct);
 }
 ```
+
+### Explanation
+`BulkBuilder<T>` quotes identifiers safely per dialect, chunks rows so total parameters never exceed `MaxParametersPerStatement` (`32,000` in SQLite; `60,000` in MySQL/MariaDB/Oracle), and `BulkInsertAsync(builder)` executes all batches atomically inside a local transaction when no external transaction is supplied.
+
+### Best Practices
+- Pass the `BulkBuilder<T>` directly to `BulkInsertAsync(builder)` or execute `Build()` through `BulkExtensions` so multi-batch payloads execute atomically.
+- Use `BuildBatches()` when applying custom per-batch SQL rewrites outside standard `INSERT` / `ON CONFLICT` / `ON DUPLICATE KEY UPDATE` patterns.
+
+### Common Pitfalls
+- Calling `Build()` and executing only the returned first tuple via raw Dapper `SqlMapper.ExecuteAsync`, which drops subsequent batches on large collections.
+- Passing identifiers containing `\0`, empty dot segments (`schema..table`), or trailing whitespace in MySQL/MariaDB.
 
 ---
 
 ## Recipe 6: Keyset (Cursor-Based) High-Volume Pagination
 
 ### Problem
-Paginate multi-million row datasets where `OFFSET` causes high disk IO and linear query degradation.
+Paginate multi-million row datasets where `OFFSET` causes linear table scans and degrading I/O latency, while avoiding implicit string-to-integer index conversion hazards.
 
 ### Solution
-Use `QueryCursorPagedAsync` with `CursorPaginationParameters`.
+Use `QueryCursorPagedAsync<T, TCursor>` with `CursorPaginationParameters`, binding the decoded cursor value with its native `DbType`.
 
 ### Complete Code
 ```csharp
-using System;
 using System.Data;
 using System.Globalization;
+using System.Threading;
 using System.Threading.Tasks;
 using EricksonLopez.DapperExtensions.Sqlite.Pagination;
-using EricksonLopez.Pagination;
 using EricksonLopez.Pagination.Abstractions;
 
 public static async Task<ICursorPagedList<Product>> GetProductPageByCursorAsync(
-    IDbConnection connection, 
-    string? afterCursor = null, 
-    int pageSize = 20)
+    IDbConnection connection,
+    string? afterCursor = null,
+    int pageSize = 20,
+    CancellationToken ct = default)
 {
     var parameters = new CursorPaginationParameters
     {
@@ -329,215 +383,320 @@ public static async Task<ICursorPagedList<Product>> GetProductPageByCursorAsync(
         After = afterCursor
     };
 
-    return await connection.QueryCursorPagedAsync<Product>(
+    return await connection.QueryCursorPagedAsync<Product, long>(
         sql: "SELECT id, sku, name, price, stock_quantity AS StockQuantity FROM products",
         cursorColumn: "id",
         parameters: parameters,
-        cursorSelector: p => p.Id.ToString(CultureInfo.InvariantCulture));
+        cursorSelector: p => p.Id,
+        cursorParser: raw => long.Parse(raw, CultureInfo.InvariantCulture),
+        cursorFormatter: id => id.ToString(CultureInfo.InvariantCulture),
+        cursorDbType: DbType.Int64,
+        cancellationToken: ct);
 }
 ```
+
+### Explanation
+The lexer analyzes the base SQL (`AnalyzeTopLevelQueryCore`), rejects any top-level `ORDER BY`, injects `WHERE id > @__cursorValue` (or `AND` if `WHERE` already exists, before `GROUP BY`/`HAVING`/`FOR UPDATE`), binds `@__cursorValue` as `DbType.Int64`, fetches `pageSize + 1` rows to compute `HasNextPage`, and returns an `ICursorPagedList<Product>`.
+
+### Best Practices
+- Prefer the strongly-typed `QueryCursorPagedAsync<T, TCursor>` overload with `cursorDbType` on numeric/GUID/timestamp keys to guarantee B-Tree index seeks.
+- Wrap `UNION`/`INTERSECT` queries in a derived subquery (`SELECT * FROM (... UNION ALL ...) AS u`) before passing to `QueryCursorPagedAsync`.
+
+### Common Pitfalls
+- Including a top-level `ORDER BY` in the base `sql` passed to `QueryCursorPagedAsync`, which throws `ArgumentException`.
+- Passing dynamic SQL expressions as `cursorColumn`; only validated `[table.]column` identifiers are permitted.
 
 ---
 
 ## Recipe 7: Single Round-Trip Multi-Query Pagination with Total Count
 
 ### Problem
-Retrieve paginated items and total item count in a single database round-trip.
+Retrieve both the paginated items and total item count in a single database round-trip without issuing two separate queries.
 
 ### Solution
-Use `QueryPagedMultipleAsync`.
+Use `QueryPagedMultipleAsync<T>` with a two-statement batch (or Oracle 12c+ PL/SQL `SYS_REFCURSOR` wrapping handled automatically by the Oracle provider).
 
 ### Complete Code
 ```csharp
 using System.Data;
+using System.Threading;
 using System.Threading.Tasks;
 using EricksonLopez.DapperExtensions.Sqlite.Pagination;
-using EricksonLopez.Pagination;
 using EricksonLopez.Pagination.Abstractions;
 
 public static async Task<ICountedPagedList<Product>> GetPagedProductsSingleRoundTripAsync(
-    IDbConnection connection, 
-    int page = 1, 
-    int pageSize = 10)
+    IDbConnection connection,
+    int page = 1,
+    int pageSize = 10,
+    CancellationToken ct = default)
 {
     var paginationParams = PaginationParameters.Create(page, pageSize);
-    var offset = (page - 1) * pageSize;
+    long offset = (long)(page - 1) * pageSize;
 
-    var multiSql = $"""
-        SELECT id, sku, name, price, stock_quantity AS StockQuantity, is_active AS IsActive, release_date AS ReleaseDate 
-        FROM products 
-        WHERE is_active = 1 
-        LIMIT {pageSize} OFFSET {offset};
+    const string multiSql = """
+        SELECT id, sku, name, price, stock_quantity AS StockQuantity, is_active AS IsActive, release_date AS ReleaseDate
+        FROM products
+        WHERE is_active = 1
+        ORDER BY id
+        LIMIT @PageSize OFFSET @Offset;
 
         SELECT COUNT(*) FROM products WHERE is_active = 1;
         """;
 
     return await connection.QueryPagedMultipleAsync<Product>(
         sql: multiSql,
-        pagination: paginationParams);
+        pagination: paginationParams,
+        param: new { PageSize = paginationParams.PageSize, Offset = offset },
+        cancellationToken: ct);
 }
 ```
+
+### Explanation
+`QueryPagedMultipleAsync` executes a single `QueryMultipleAsync` command, reads the typed item grid (`ReadAsync<T>()`) and the total count (`ReadSingleAsync<long>()`), and returns `PagedList<T>.WithCount` implementing `ICountedPagedList<T>`.
+
+### Best Practices
+- Parameterize `@PageSize` and `@Offset` instead of interpolating integers into SQL text.
+- Include an explicit deterministic `ORDER BY` on the data `SELECT` statement.
+
+### Common Pitfalls
+- Returning result sets in the wrong order (count first, items second) inside the multi-result SQL batch.
+- Using unguarded `Page < 1` or `PageSize < 1`, which fails validation in `PaginationParameters.Create`.
 
 ---
 
 ## Recipe 8: Partial Transaction Retries with Savepoints (ADR-014)
 
 ### Problem
-Safely retry an unreliable tentative operation within an open transaction without aborting the parent transaction if it fails initially.
+Safely retry an unreliable sub-operation within an open `IUnitOfWork` transaction without rolling back preceding work or poisoning the server transaction block.
 
 ### Solution
-Use `ExecuteInSavepointWithRetryAsync` on `IUnitOfWork`.
+Use `SavepointResilienceExtensions.ExecuteInSavepointWithRetryAsync` on `IUnitOfWork` with an `IResiliencePipeline`.
 
 ### Complete Code
 ```csharp
 using System.Data;
+using System.Threading;
 using System.Threading.Tasks;
 using Dapper;
 using EricksonLopez.DapperExtensions.Resilience;
 using EricksonLopez.DapperExtensions.UnitOfWork;
 
 public static async Task ProcessOrderWithTentativeAuditAsync(
-    IDbConnection connection, 
-    Order order)
+    IDbConnection connection,
+    long orderId,
+    CancellationToken ct = default)
 {
-    var pipeline = SqlResilienceDefaults.ForSqlite();
+    var pipeline = SqlResilienceDefaults.ForSqlitePipeline();
 
-    await using var uow = await connection.BeginUnitOfWorkAsync(IsolationLevel.ReadCommitted);
+    await using var uow = await connection.BeginUnitOfWorkAsync(IsolationLevel.ReadCommitted, ct);
 
-    // 1. Mandatory core domain operation
-    await connection.ExecuteAsync("INSERT INTO orders ...", order, uow.Transaction);
+    await connection.ExecuteAsync(new CommandDefinition(
+        "UPDATE orders SET status = 'Processing' WHERE id = @Id;",
+        new { Id = orderId },
+        transaction: uow.Transaction,
+        cancellationToken: ct));
 
-    // 2. Tentative sub-operation wrapped in a savepoint retry scope (ADR-014)
     await uow.ExecuteInSavepointWithRetryAsync(
         pipeline: pipeline,
-        operation: async (innerUow, ct) =>
+        operation: async (innerUow, innerCt) =>
         {
-            await connection.ExecuteAsync(
-                "INSERT INTO tentative_audit_log (order_id) VALUES (@Id);",
-                new { order.Id },
-                transaction: innerUow.Transaction);
+            await connection.ExecuteAsync(new CommandDefinition(
+                "INSERT INTO outbox_messages (id, message_type, payload, status, created_at) VALUES (@MsgId, 'Audit', '{}', 'Pending', '2026-08-26');",
+                new { MsgId = System.Guid.NewGuid().ToString() },
+                transaction: innerUow.Transaction,
+                cancellationToken: innerCt));
         },
-        savepointName: "SP_AUDIT_LOG");
+        savepointName: "SP_AUDIT_LOG",
+        cancellationToken: ct);
 
-    await uow.CommitAsync();
+    await uow.CommitAsync(ct);
 }
 ```
+
+### Explanation
+Before each retry attempt, `ExecuteInSavepointWithRetryAsync` validates `savepointName` (`^[a-zA-Z_][a-zA-Z0-9_]*$`), creates a named `ISavepoint` via `DbTransaction.SaveAsync`, invokes the operation, calls `savepoint.RollbackAsync` on failure (within a bounded 5-second cleanup timeout) so the parent transaction remains clean, and calls `savepoint.ReleaseAsync` on success.
+
+### Best Practices
+- Pass `innerUow.Transaction` to all commands executed inside the savepoint delegate.
+- Use `IResiliencePipeline` factory methods (`ForPostgreSqlPipeline()`, `ForSqlitePipeline()`) per ADR-017.
+
+### Common Pitfalls
+- Supplying savepoint names with hyphens, spaces, or punctuation, which triggers an immediate `ArgumentException` SQL-injection guard.
+- Passing a mock `IDbTransaction` that does not inherit from `System.Data.Common.DbTransaction` (`NotSupportedException`).
 
 ---
 
 ## Recipe 9: Zero-Reflection Native AOT Entity Hydration
 
 ### Problem
-Deploy high-throughput microservices compiled with Native AOT without missing reflection metadata warnings or runtime exceptions.
+Deploy high-throughput microservices compiled with `<PublishAot>true</PublishAot>` without runtime reflection, `DynamicMethod` IL emit, or trimmer warnings (`IL2026`/`IL3050`).
 
 ### Solution
-Annotate domain entities with `[SqlEntity]` and consume generated `ReadFromDataReader`.
+Annotate partial domain entities with `[SqlEntity]` (`EricksonLopez.DapperExtensions.SourceGenerators`), attach `EricksonLopez.DapperExtensions.Analyzers` (`EL_DAP001`), and stream or read directly via `StreamAsync` / `ReadFromDataReader`.
 
 ### Complete Code
 ```csharp
 using System;
+using System.Collections.Generic;
 using System.Data;
+using System.Data.Common;
+using System.Threading;
 using System.Threading.Tasks;
 using EricksonLopez.DapperExtensions;
+using EricksonLopez.DapperExtensions.Streaming;
 
 [SqlEntity(TableName = "customers")]
-public sealed partial class Customer
+public sealed partial class CustomerRecord
 {
     public long Id { get; set; }
     public string Email { get; set; } = string.Empty;
     public string FullName { get; set; } = string.Empty;
+    public DateOnly RegisteredDate { get; set; }
 }
 
-public static async Task<Customer?> ReadCustomerAotAsync(IDbConnection connection, long id)
+public static class CustomerQueries
 {
-    using var command = connection.CreateCommand();
-    command.CommandText = "SELECT id, email, full_name AS FullName FROM customers WHERE id = 1;";
-    using var reader = await (command as System.Data.Common.DbCommand)!.ExecuteReaderAsync();
-
-    if (reader.Read())
+    public static async Task<List<CustomerRecord>> StreamCustomersAotAsync(
+        DbConnection connection,
+        CancellationToken ct = default)
     {
-        // Source-generated zero-reflection mapper:
-        return Customer.ReadFromDataReader(reader);
+        var results = new List<CustomerRecord>();
+        const string sql = "SELECT id AS Id, email AS Email, full_name AS FullName, registered_date AS RegisteredDate FROM customers;";
+
+        await foreach (var customer in connection.StreamAsync(sql, CustomerRecord.ReadFromDataReader, cancellationToken: ct))
+        {
+            results.Add(customer);
+        }
+
+        return results;
     }
-    return null;
 }
 ```
+
+### Explanation
+`SqlEntityGenerator` emits `IDataReaderMapper<CustomerRecord>`, `ReadFromDataReader(IDataReader)`, and `GetMultiMapReaderFactory()` at compile time with `CultureInfo.InvariantCulture` conversions and `snake_case` column fallback. Meanwhile `NoDynamicDapperAnalyzer` (`EL_DAP001`) fails compilation if any call attempts to materialize `dynamic`.
+
+### Best Practices
+- Always declare `[SqlEntity]` classes/structs/records (and any enclosing types) as `partial`.
+- Use `StreamAsync<T>(sql, T.ReadFromDataReader)` or `[SqlEntity]` automatic `MultiMapParserCache<T>` lookup for zero-reflection streaming.
+
+### Common Pitfalls
+- Omitting `partial` on a `[SqlEntity]` type, which emits compile-time error `EL_DAP002`.
+- Calling `QueryAsync<dynamic>` or untyped `QueryAsync(...)`, which triggers compile-time error `EL_DAP001`.
 
 ---
 
 ## Recipe 10: OpenTelemetry Distributed Tracing & Execution Metrics
 
 ### Problem
-Export distributed trace spans and duration histograms for all database queries to an OpenTelemetry collector.
+Export distributed trace spans, duration histograms, and bulk row counters for Dapper operations while redacting raw SQL statements in regulated environments.
 
 ### Solution
-Configure `AddDapperOpenTelemetry` and use `QueryWithTelemetryAsync` / `ExecuteWithTelemetryAsync`.
+Configure `AddDapperOpenTelemetry` and execute commands via `QueryWithTelemetryAsync`, `ExecuteWithTelemetryAsync`, `TracedQueryAsync`, and `TraceBulkOperationAsync`.
 
 ### Complete Code
 ```csharp
+using System.Collections.Generic;
+using System.Data;
+using System.Data.Common;
+using System.Threading;
 using System.Threading.Tasks;
+using Dapper;
 using EricksonLopez.DapperExtensions.OpenTelemetry;
 using Microsoft.Extensions.DependencyInjection;
-using OpenTelemetry.Trace;
-using OpenTelemetry.Metrics;
 
-// In Program.cs:
-builder.Services.AddDapperOpenTelemetry(opts =>
+public static void ConfigureTelemetry(IServiceCollection services)
 {
-    opts.CaptureSqlStatements = true;
-    opts.EnableMetrics = true;
-    opts.MaxStatementLength = 2048;
-});
+    services.AddDapperOpenTelemetry(opts =>
+    {
+        opts.CaptureSqlStatements = false; // Redact db.statement tag in regulated environments
+        opts.EnableMetrics = true;
+        opts.MaxStatementLength = 2048;
+    });
+}
 
-builder.Services.AddOpenTelemetry()
-    .WithTracing(t => t.AddSource(DapperDiagnostics.SourceName).AddOtlpExporter())
-    .WithMetrics(m => m.AddMeter(DapperDiagnostics.SourceName).AddOtlpExporter());
-
-// In repository / data access code:
-var products = await connection.QueryWithTelemetryAsync<Product>(
-    sql: "SELECT id, sku, name, price FROM products WHERE is_active = 1;");
+public static async Task<IEnumerable<Product>> QueryActiveProductsTracedAsync(
+    DbConnection connection,
+    CancellationToken ct = default)
+{
+    return await connection.TracedQueryAsync<Product>(
+        sql: "SELECT id, sku, name, price FROM products WHERE is_active = 1;",
+        dbSystem: "mariadb",
+        cancellationToken: ct);
+}
 ```
+
+### Explanation
+`AddDapperOpenTelemetry` sets `DapperDiagnostics.Options` and registers `DapperOpenTelemetryOptions` as a singleton. `TracedQueryAsync` starts an `ActivityKind.Client` span on `DapperDiagnostics.ActivitySource`, tags `db.system` (allowing explicit `"mariadb"` when using `MySqlConnection`), respects `CaptureSqlStatements`/`MaxStatementLength`, and records duration and execution count on `DapperDiagnostics.Meter`.
+
+### Best Practices
+- Supply explicit `dbSystem: "mariadb"` to `TracedQueryAsync` / `TracedExecuteAsync` / `TraceBulkOperationAsync` when sharing `MySqlConnection` against MariaDB.
+- Set `CaptureSqlStatements = false` when spans leave trusted security boundaries.
+
+### Common Pitfalls
+- Registering an OpenTelemetry `MeterProvider` without `AddMeter(DapperDiagnostics.SourceName)` and expecting metrics to be exported.
+- Forgetting to set `MaxStatementLength` to a bounded value when capturing large batch statements.
 
 ---
 
 ## Recipe 11: Resilient Database Connectivity Health Checks for Kubernetes
 
 ### Problem
-Configure health check probes in ASP.NET Core that detect connectivity issues and query degradation without leaking connections.
+Expose Kubernetes readiness and liveness probes in ASP.NET Core that measure latency, detect degraded states, enforce strict timeouts, and redact sensitive error details from unauthenticated callers.
 
 ### Solution
-Use `AddPostgreSqlDapperHealthCheck`, `AddSqlServerDapperHealthCheck`, etc.
+Use `DapperHealthChecksBuilderExtensions` (`AddPostgreSqlDapperHealthCheck`, `AddSqliteDapperHealthCheck`, etc.) with `DapperHealthCheckOptions`.
 
 ### Complete Code
 ```csharp
 using System;
+using System.Data;
+using System.Threading;
+using System.Threading.Tasks;
 using EricksonLopez.DapperExtensions.HealthChecks;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Diagnostics.HealthChecks;
 
-// In Program.cs:
-builder.Services.AddHealthChecks()
-    .AddPostgreSqlDapperHealthCheck(
-        name: "postgres-main",
-        connectionFactory: async (sp, ct) => await ResolveOpenConnectionAsync(sp, ct),
-        configure: options =>
-        {
-            options.CommandText = "SELECT 1;";
-            options.DegradedThreshold = TimeSpan.FromMilliseconds(250);
-            options.Timeout = TimeSpan.FromSeconds(3);
-        },
-        failureStatus: HealthStatus.Unhealthy);
+public static void ConfigureHealthChecks(
+    IServiceCollection services,
+    Func<IServiceProvider, CancellationToken, Task<IDbConnection>> connectionFactory)
+{
+    services.AddHealthChecks()
+        .AddPostgreSqlDapperHealthCheck(
+            name: "postgres-main",
+            connectionFactory: connectionFactory,
+            configure: options =>
+            {
+                options.CommandText = "SELECT 1;";
+                options.DegradedThreshold = TimeSpan.FromMilliseconds(250);
+                options.Timeout = TimeSpan.FromSeconds(3);
+                options.IncludeExceptionDetails = false;
+                options.DisposeConnection = true;
+            },
+            failureStatus: HealthStatus.Unhealthy);
+}
 ```
+
+### Explanation
+`DapperHealthCheck` links the caller's `CancellationToken` with a `TimeProvider` timer for `options.Timeout`, executes `options.CommandText`, classifies the result as `Healthy`, `Degraded` (latency >= `DegradedThreshold`), or `failureStatus`, and disposes any `AsyncServiceScope` and owned connection cleanly in `finally`.
+
+### Best Practices
+- Set `IncludeExceptionDetails = false` for public `/health` endpoints so connection strings or schema names are never leaked.
+- Set `DisposeConnection = false` if a custom factory returns a shared singleton connection.
+
+### Common Pitfalls
+- Using `SELECT 1;` instead of `SELECT 1 FROM DUAL` on Oracle without using `AddOracleDapperHealthCheck` (which sets `SELECT 1 FROM DUAL` automatically).
+- Resolving a scoped `IDbConnection` from a singleton without letting `DapperHealthCheck` create its `AsyncServiceScope`.
 
 ---
 
 ## Recipe 12: Custom Value Object Type Handler & Error Detector
 
 ### Problem
-Persist domain value objects (e.g. `Money`) cleanly and detect custom database error codes in cloud clusters.
+Persist domain value objects (e.g., `Money`) cleanly and classify provider-specific cloud cluster transient messages using custom resilience extensions.
 
 ### Solution
-Implement `SqlMapper.TypeHandler<T>` and `ISqlTransientErrorDetector`.
+Implement `SqlMapper.TypeHandler<T>` and `ISqlTransientErrorDetector`, and pass the custom detector to `SqlResilienceDefaults.StandardPipeline(...)`.
 
 ### Complete Code
 ```csharp
@@ -546,6 +705,7 @@ using System.Data;
 using System.Globalization;
 using Dapper;
 using EricksonLopez.DapperExtensions.Resilience;
+using EricksonLopez.Resilience;
 
 public readonly record struct Money(decimal Amount, string Currency);
 
@@ -555,6 +715,7 @@ public sealed class MoneyTypeHandler : SqlMapper.TypeHandler<Money>
 
     public override void SetValue(IDbDataParameter parameter, Money value)
     {
+        ArgumentNullException.ThrowIfNull(parameter);
         parameter.DbType = DbType.Decimal;
         parameter.Value = value.Amount;
     }
@@ -569,110 +730,98 @@ public sealed class MoneyTypeHandler : SqlMapper.TypeHandler<Money>
 public sealed class CustomClusterDetector : ISqlTransientErrorDetector
 {
     public bool IsTransient(Exception exception)
-    {
-        if (exception == null) return false;
-        return exception.Message.Contains("cluster topology changing", StringComparison.OrdinalIgnoreCase);
-    }
+        => exception is not null and not OperationCanceledException &&
+           exception.Message.Contains("cluster topology changing", StringComparison.OrdinalIgnoreCase);
 }
 
-// In Startup:
-SqlMapper.AddTypeHandler(MoneyTypeHandler.Default);
-var pipeline = SqlResilienceDefaults.Standard(new CustomClusterDetector());
+public static class CustomExtensionsSetup
+{
+    public static IResiliencePipeline ConfigureCustomExtensions()
+    {
+        SqlMapper.AddTypeHandler(MoneyTypeHandler.Default);
+        return SqlResilienceDefaults.StandardPipeline(new CustomClusterDetector());
+    }
+}
 ```
+
+### Explanation
+Custom `SqlMapper.TypeHandler<T>` instances integrate directly with `DapperTypeHandlerRegistrar`, while custom `ISqlTransientErrorDetector` implementations plug into every `SqlResilienceDefaults` factory (`StandardPipeline`, `StandardWithCircuitBreakerPipeline`, `AggressivePipeline`, `ConservativePipeline`).
+
+### Best Practices
+- Always return `false` for `OperationCanceledException` inside custom `ISqlTransientErrorDetector.IsTransient` implementations.
+- Register custom `TypeHandler<T>` singletons once during application startup before executing queries.
+
+### Common Pitfalls
+- Classifying `OperationCanceledException` or syntax/constraint errors as transient, causing unnecessary retry delays on non-recoverable failures.
+- Using `CultureInfo.CurrentCulture` instead of `CultureInfo.InvariantCulture` when parsing numeric or date values in custom type handlers.
 
 ---
 
 ## Recipe 13: Choosing the Right `SqlResilienceExtensions` Query Overload
 
 ### Problem
-`SqlResilienceExtensions` exposes 6 query overloads for resilient execution. Picking the wrong one causes either silent data loss (wrong cardinality assumption) or unexpected `InvalidOperationException` at runtime.
+`SqlResilienceExtensions` exposes 7 operations across both `IResiliencePipeline` and Polly `ResiliencePipeline` overloads. Choosing the wrong cardinality method causes either silent data loss or unexpected `InvalidOperationException` at runtime.
 
 ### Solution
-Match the overload to the **cardinality guarantee** of your query.
-
-### Cardinality Semantics Table
-
-| Method | When to Use | Throws If |
-|---|---|---|
-| `QueryWithResilienceAsync<T>` | Any number of rows expected | Never |
-| `QueryFirstOrDefaultWithResilienceAsync<T>` | 0 or 1 row; null is valid | Never |
-| `QueryFirstWithResilienceAsync<T>` | At least 1 row guaranteed; you want the first | 0 rows |
-| `QuerySingleOrDefaultWithResilienceAsync<T>` | 0 or 1 row; null is valid; > 1 is a bug | > 1 row |
-| `QuerySingleWithResilienceAsync<T>` | Exactly 1 row guaranteed (e.g., PK lookup) | 0 rows, or > 1 row |
-| `ExecuteScalarWithResilienceAsync<T>` | Aggregate or single-value query | Never |
+Match the extension method to the **cardinality guarantee** of the SQL query and prefer the canonical `IResiliencePipeline` overloads per ADR-017.
 
 ### Complete Code
-
 ```csharp
+using System.Collections.Generic;
+using System.Data;
+using System.Threading;
+using System.Threading.Tasks;
 using EricksonLopez.DapperExtensions.Resilience;
+using EricksonLopez.Resilience;
 using EricksonLopez.SqlBuilder.Abstractions;
 
-var pipeline = SqlResilienceDefaults.ForSqlite();
+public static async Task VerifyCardinalityOverloadsAsync(
+    IDbConnection connection,
+    CancellationToken ct = default)
+{
+    IResiliencePipeline pipeline = SqlResilienceDefaults.ForSqlitePipeline();
 
-// ─── QueryWithResilienceAsync<T> ─────────────────────────────────────────────
-// Use for: list queries with 0..N expected rows
-var allProducts = await connection.QueryWithResilienceAsync<Product>(
-    new SqlResult("SELECT id, sku, name, price, stock_quantity AS StockQuantity FROM products;",
-                  new Dictionary<string, object?>()),
-    pipeline);
+    var allProducts = await connection.QueryWithResilienceAsync<Product>(
+        new SqlResult("SELECT id, sku, name, price, stock_quantity AS StockQuantity FROM products;", new Dictionary<string, object?>()),
+        pipeline,
+        cancellationToken: ct);
 
-// ─── QueryFirstOrDefaultWithResilienceAsync<T> ───────────────────────────────
-// Use for: optional lookups where no result is a valid business state
-var maybeProduct = await connection.QueryFirstOrDefaultWithResilienceAsync<Product>(
-    new SqlResult("SELECT id, sku, name, price, stock_quantity AS StockQuantity FROM products WHERE id = @id;",
-                  new Dictionary<string, object?> { ["id"] = 9999L }),
-    pipeline);
-// maybeProduct will be null if id=9999 doesn't exist — no exception
+    var maybeProduct = await connection.QueryFirstOrDefaultWithResilienceAsync<Product>(
+        new SqlResult("SELECT id, sku, name, price, stock_quantity AS StockQuantity FROM products WHERE id = @id;", new Dictionary<string, object?> { ["id"] = 9999L }),
+        pipeline,
+        cancellationToken: ct);
 
-// ─── QueryFirstWithResilienceAsync<T> ────────────────────────────────────────
-// Use for: "get the latest / cheapest / most recent" — at least 1 row is guaranteed
-var mostRecentProduct = await connection.QueryFirstWithResilienceAsync<Product>(
-    new SqlResult("SELECT id, sku, name, price, stock_quantity AS StockQuantity FROM products ORDER BY id DESC;",
-                  new Dictionary<string, object?>()),
-    pipeline);
-// Throws InvalidOperationException if the table is empty
+    var firstProduct = await connection.QueryFirstWithResilienceAsync<Product>(
+        new SqlResult("SELECT id, sku, name, price, stock_quantity AS StockQuantity FROM products ORDER BY id DESC;", new Dictionary<string, object?>()),
+        pipeline,
+        cancellationToken: ct);
 
-// ─── QuerySingleOrDefaultWithResilienceAsync<T> ──────────────────────────────
-// Use for: unique constraint lookups where the row may not exist yet
-var existingUser = await connection.QuerySingleOrDefaultWithResilienceAsync<Product>(
-    new SqlResult("SELECT id, sku, name, price, stock_quantity AS StockQuantity FROM products WHERE sku = @sku;",
-                  new Dictionary<string, object?> { ["sku"] = "NONEXISTENT-SKU" }),
-    pipeline);
-// Throws InvalidOperationException if query returns > 1 row (data integrity violation)
+    var uniqueOrNull = await connection.QuerySingleOrDefaultWithResilienceAsync<Product>(
+        new SqlResult("SELECT id, sku, name, price, stock_quantity AS StockQuantity FROM products WHERE sku = @sku;", new Dictionary<string, object?> { ["sku"] = "NONEXISTENT" }),
+        pipeline,
+        cancellationToken: ct);
 
-// ─── QuerySingleWithResilienceAsync<T> ───────────────────────────────────────
-// Use for: PK lookups or unique index queries that MUST find exactly one row
-var product = await connection.QuerySingleWithResilienceAsync<Product>(
-    new SqlResult("SELECT id, sku, name, price, stock_quantity AS StockQuantity FROM products WHERE id = @id;",
-                  new Dictionary<string, object?> { ["id"] = 1L }),
-    pipeline);
-// Throws InvalidOperationException if 0 or > 1 rows — treat as invariant violation
+    var exactOne = await connection.QuerySingleWithResilienceAsync<Product>(
+        new SqlResult("SELECT id, sku, name, price, stock_quantity AS StockQuantity FROM products WHERE id = @id;", new Dictionary<string, object?> { ["id"] = 1L }),
+        pipeline,
+        cancellationToken: ct);
 
-// ─── ExecuteScalarWithResilienceAsync<T> ─────────────────────────────────────
-// Use for: COUNT, SUM, MAX, MIN, or any single-value aggregate
-var totalProducts = await connection.ExecuteScalarWithResilienceAsync<int>(
-    new SqlResult("SELECT COUNT(*) FROM products;",
-                  new Dictionary<string, object?>()),
-    pipeline);
+    var totalCount = await connection.ExecuteScalarWithResilienceAsync<int>(
+        new SqlResult("SELECT COUNT(*) FROM products;", new Dictionary<string, object?>()),
+        pipeline,
+        cancellationToken: ct);
+
+    _ = (allProducts, maybeProduct, firstProduct, uniqueOrNull, exactOne, totalCount);
+}
 ```
 
 ### Explanation
-Each overload maps directly to a Dapper cardinality method (`QueryAsync`, `QueryFirstOrDefaultAsync`, etc.) and delegates the actual execution to the provided `ResiliencePipeline`. The pipeline handles retry, timeout, and circuit breaking transparently.
+Each method maps directly to its Dapper cardinality counterpart (`QueryAsync`, `QueryFirstOrDefaultAsync`, `QueryFirstAsync`, `QuerySingleOrDefaultAsync`, `QuerySingleAsync`, `ExecuteScalarAsync`) wrapped with `IResiliencePipeline.ExecuteAsync` and full `CancellationToken` propagation into `CommandDefinition`.
 
 ### Best Practices
-- Use `QuerySingleWithResilienceAsync` for PK-based lookups to fail fast on data integrity violations.
-- Prefer `QueryFirstOrDefaultWithResilienceAsync` over `QuerySingleOrDefaultWithResilienceAsync` when you truly don't care about duplicate rows.
-- Always pass a `CancellationToken` in long-running or HTTP-request-scoped operations.
-- Never pass an open `uow.Transaction` to resilience extensions that wrap the full Unit of Work — do that at the `ExecuteWithResilienceAsync` level only (ADR-016).
+- Use `QuerySingleWithResilienceAsync` for primary-key lookups so missing or duplicate rows fail fast as invariant violations.
+- Prefer `IResiliencePipeline` (`For*Pipeline()`) over raw `Polly.ResiliencePipeline` in new services per ADR-017.
 
-### Common Errors
-- **Error**: Using `QuerySingleWithResilienceAsync` on a query that can return > 1 row (e.g., without a `WHERE` clause narrowing to unique key). Causes `InvalidOperationException: Sequence contains more than one element`.
-- **Error**: Using `QueryFirstOrDefaultWithResilienceAsync` when a missing row should be treated as an error. The `null` is silently swallowed, producing `NullReferenceException` later.
-
-### When to Use
-When executing queries through a Polly v8 resilience pipeline and the result cardinality matters (i.e., always, when operating on production relational databases).
-
-### When NOT to Use
-When you are inside an **open transaction** and the entire Unit of Work is already wrapped in the resilience pipeline at the outer scope (ADR-016). In that case, use plain Dapper `connection.QueryAsync / QuerySingleAsync` with `transaction: uow.Transaction`.
-
----
+### Common Pitfalls
+- Calling `QuerySingleWithResilienceAsync` on non-unique predicates (`InvalidOperationException` when more than 1 row is returned).
+- Calling `SqlResilienceExtensions` with an open `uow.Transaction` inside a retry pipeline instead of wrapping the entire `BeginUnitOfWorkAsync` scope (ADR-016).

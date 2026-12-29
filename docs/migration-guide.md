@@ -1,6 +1,6 @@
 # Migration Guide — EricksonLopez.DapperExtensions
 
-Step-by-step guide for migrating from **Vanilla Dapper**, **Entity Framework Core**, or **v1.x** to **EricksonLopez.DapperExtensions v2.0.0**.
+Step-by-step guide for migrating from **Vanilla Dapper**, **Entity Framework Core**, or **v1.x / v2.x** to **EricksonLopez.DapperExtensions v3.0.0**.
 
 ---
 
@@ -79,10 +79,12 @@ var result = await MultiMapBuilder<Order>
 
 ---
 
-## 3. Upgrading from v1.x to v2.0.0 (Release 2026-09-24)
+## 3. Upgrading to v3.0.0 & Architecture Baseline
 
-### 3.1. Architectural & Multi-Targeting Features
-- **Target Frameworks**: Multi-targeting expanded to `.NET 8.0`, `.NET 9.0`, and `.NET 10.0`.
+> For full v2.0.0 to v3.0.0 breaking-change details, see [Migration Guide: v2.0.0 to v3.0.0](migration-v3.md).
+
+### 3.1. Architectural & Target Framework Features
+- **Target Frameworks**: Pure `.NET 10.0 LTS` (`net10.0`) across all 10 runtime packages, with `netstandard2.0` preserved exclusively on `EricksonLopez.DapperExtensions.Analyzers` and `EricksonLopez.DapperExtensions.SourceGenerators`.
 - **Decoupled Pagination**: Provider packages depend directly on `EricksonLopez.Pagination.Abstractions`.
 - **Standalone `ISavepoint`**: Savepoints now implement `ISavepoint` with explicit `RollbackAsync` and `ReleaseAsync` methods.
 - **New Observability Packages**: Opt-in to `EricksonLopez.DapperExtensions.OpenTelemetry` and `EricksonLopez.DapperExtensions.HealthChecks` for distributed tracing and health probes.

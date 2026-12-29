@@ -1,4 +1,5 @@
 // Copyright © Erickson Lopez. MIT License.
+using System;
 using System.Data;
 
 namespace EricksonLopez.DapperExtensions.MultiMap;
@@ -20,4 +21,12 @@ public interface IDataReaderMapper<out T>
     /// <param name="reader">The data reader positioned at the row to map.</param>
     /// <returns>The mapped instance of <typeparamref name="T"/>.</returns>
     T Map(IDataReader reader);
+
+    /// <summary>
+    /// Returns a factory delegate that reads an instance of <typeparamref name="T"/> from an <see cref="IDataReader"/>,
+    /// or <see langword="null"/> if not provided by the implementation.
+    /// </summary>
+    /// <returns>A reader factory delegate, or <see langword="null"/>.</returns>
+    static virtual Func<IDataReader, object>? GetMultiMapReaderFactory() => null;
 }
+

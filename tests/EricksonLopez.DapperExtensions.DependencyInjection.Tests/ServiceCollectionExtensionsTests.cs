@@ -159,17 +159,18 @@ public class ServiceCollectionExtensionsTests
         });
 
         result.Should().BeSameAs(services);
-        services.Should().HaveCount(5);
+        services.Should().HaveCount(16);
 
         HasRegisteredTypeHandler<DateOnly>().Should().BeFalse();
         HasRegisteredTypeHandler<TimeOnly>().Should().BeFalse();
 
         var provider = services.BuildServiceProvider();
         provider.GetService<SqlServerTransientErrorDetector>().Should().NotBeNull();
+        provider.GetServices<ISqlTransientErrorDetector>().Should().HaveCount(5);
     }
 
     [Fact]
-    public void AddDapperTypeHandlers_RegistersStandardHandlersAndReturnsSameCollection()
+    public void AddDapperTypeHandlers_ValidServices_RegistersStandardHandlersAndReturnsSameCollection()
     {
         SqlMapper.ResetTypeHandlers();
 
@@ -183,13 +184,13 @@ public class ServiceCollectionExtensionsTests
     }
 
     [Fact]
-    public void AddDapperTransientErrorDetectors_RegistersAllDescriptorsAsSingletonsAndResolvesDefaults()
+    public void AddDapperTransientErrorDetectors_ValidServices_RegistersAllDescriptorsAsSingletonsAndResolvesDefaults()
     {
         var services = new ServiceCollection();
         var result = services.AddDapperTransientErrorDetectors();
 
         result.Should().BeSameAs(services);
-        services.Should().HaveCount(5);
+        services.Should().HaveCount(16);
 
         services.All(sd => sd.Lifetime == ServiceLifetime.Singleton).Should().BeTrue();
 
@@ -205,5 +206,78 @@ public class ServiceCollectionExtensionsTests
             .Should().BeSameAs(SqliteTransientErrorDetector.Default);
         provider.GetRequiredService<OracleTransientErrorDetector>()
             .Should().BeSameAs(OracleTransientErrorDetector.Default);
+
+        var allDetectors = provider.GetServices<ISqlTransientErrorDetector>().ToList();
+        allDetectors.Should().HaveCount(5);
+        allDetectors.Should().Contain(SqlServerTransientErrorDetector.Default);
+        allDetectors.Should().Contain(PostgreSqlTransientErrorDetector.Default);
+        allDetectors.Should().Contain(MySqlTransientErrorDetector.Default);
+        allDetectors.Should().Contain(SqliteTransientErrorDetector.Default);
+        allDetectors.Should().Contain(OracleTransientErrorDetector.Default);
+    }
+
+    [Fact]
+    public void AddDapperResiliencePipelines_ValidServices_RegistersKeyedPipelines()
+    {
+        IServiceCollection nullServices = null!;
+        var nullAct = () => nullServices.AddDapperResiliencePipelines();
+        nullAct.Should().Throw<ArgumentNullException>().WithParameterName("services");
+
+        var services = new ServiceCollection();
+        var result = services.AddDapperResiliencePipelines();
+
+        result.Should().BeSameAs(services);
+
+        var provider = services.BuildServiceProvider();
+        provider.GetRequiredKeyedService<EricksonLopez.Resilience.IResiliencePipeline>(DapperServiceKeys.SqlServer).Should().NotBeNull();
+        provider.GetRequiredKeyedService<EricksonLopez.Resilience.IResiliencePipeline>(DapperServiceKeys.PostgreSql).Should().NotBeNull();
+        provider.GetRequiredKeyedService<EricksonLopez.Resilience.IResiliencePipeline>(DapperServiceKeys.MySql).Should().NotBeNull();
+        provider.GetRequiredKeyedService<EricksonLopez.Resilience.IResiliencePipeline>(DapperServiceKeys.MariaDb).Should().NotBeNull();
+        provider.GetRequiredKeyedService<EricksonLopez.Resilience.IResiliencePipeline>(DapperServiceKeys.Sqlite).Should().NotBeNull();
+        provider.GetRequiredKeyedService<EricksonLopez.Resilience.IResiliencePipeline>(DapperServiceKeys.Oracle).Should().NotBeNull();
+    }
+
+    [Fact]
+    public void ForensicRegression_KeyedDetectors_DefaultProviderPinning_RegisterPipelinesOption_AndTimeProviderForwarding()
+    {
+        var services = new ServiceCollection();
+        var fakeTime = new EricksonLopez.DapperExtensions.Testing.Common.FakeTimeProvider();
+        services.AddSingleton<TimeProvider>(fakeTime);
+
+        services.AddDapperExtensions(opt =>
+        {
+            opt.RegisterStandardTypeHandlers = false;
+            opt.RegisterResiliencePipelines = true;
+            opt.DefaultProviderKey = DapperServiceKeys.PostgreSql;
+        });
+
+        using var provider = services.BuildServiceProvider();
+
+        // Default unkeyed ISqlTransientErrorDetector pinned to PostgreSql instead of last-wins Oracle
+        provider.GetRequiredService<ISqlTransientErrorDetector>()
+            .Should().BeSameAs(PostgreSqlTransientErrorDetector.Default);
+
+        // All 6 keyed detectors resolve accurately
+        provider.GetRequiredKeyedService<ISqlTransientErrorDetector>(DapperServiceKeys.PostgreSql)
+            .Should().BeSameAs(PostgreSqlTransientErrorDetector.Default);
+        provider.GetRequiredKeyedService<ISqlTransientErrorDetector>(DapperServiceKeys.SqlServer)
+            .Should().BeSameAs(SqlServerTransientErrorDetector.Default);
+        provider.GetRequiredKeyedService<ISqlTransientErrorDetector>(DapperServiceKeys.MySql)
+            .Should().BeSameAs(MySqlTransientErrorDetector.Default);
+        provider.GetRequiredKeyedService<ISqlTransientErrorDetector>(DapperServiceKeys.MariaDb)
+            .Should().BeSameAs(MySqlTransientErrorDetector.Default);
+        provider.GetRequiredKeyedService<ISqlTransientErrorDetector>(DapperServiceKeys.Sqlite)
+            .Should().BeSameAs(SqliteTransientErrorDetector.Default);
+        provider.GetRequiredKeyedService<ISqlTransientErrorDetector>(DapperServiceKeys.Oracle)
+            .Should().BeSameAs(OracleTransientErrorDetector.Default);
+
+        // MariaDB pipeline registered
+        provider.GetRequiredKeyedService<EricksonLopez.Resilience.IResiliencePipeline>(DapperServiceKeys.MariaDb)
+            .Should().NotBeNull();
+
+        // Invalid DefaultProviderKey throws ArgumentException
+        var badServices = new ServiceCollection();
+        var actBadKey = () => badServices.AddDapperExtensions(opt => opt.DefaultProviderKey = "unknown_db");
+        actBadKey.Should().Throw<ArgumentException>();
     }
 }

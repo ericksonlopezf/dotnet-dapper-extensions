@@ -20,25 +20,25 @@ sequenceDiagram
     participant DB as Relational Database
     participant Disp as Outbox Dispatcher Background Service
 
-    App->>Res: ExecuteAsync(PlaceOrderCommand)
+    App->>Res: "ExecuteAsync(PlaceOrderCommand)"
     activate Res
-    Res->>UoW: BeginUnitOfWorkAsync(ReadCommitted)
+    Res->>UoW: "BeginUnitOfWorkAsync(ReadCommitted)"
     activate UoW
-    UoW->>Repo: CreateOrderAsync(order, uow)
+    UoW->>Repo: "CreateOrderAsync(order, uow)"
     activate Repo
-    Repo->>DB: INSERT INTO orders (Domain State)
+    Repo->>DB: "INSERT INTO orders (Domain State)"
     deactivate Repo
-    UoW->>DB: INSERT INTO outbox_messages (OrderPlacedEvent, status = 'Pending')
-    UoW->>DB: COMMIT TRANSACTION (Atomic state + event)
+    UoW->>DB: "INSERT INTO outbox_messages (OrderPlacedEvent, Pending)"
+    UoW->>DB: "COMMIT TRANSACTION (Atomic state + event)"
     deactivate UoW
-    Res-->>App: Order Confirmed
+    Res-->>App: "Order Confirmed"
     deactivate Res
 
     loop Outbox Polling / Dispatch
-        Disp->>DB: SELECT * FROM outbox_messages WHERE status = 'Pending'
-        DB-->>Disp: Event Payload
-        Disp->>Disp: Publish to Message Broker
-        Disp->>DB: UPDATE outbox_messages SET status = 'Processed'
+        Disp->>DB: "SELECT * FROM outbox_messages WHERE status = Pending"
+        DB-->>Disp: "Event Payload"
+        Disp->>Disp: "Publish to Message Broker"
+        Disp->>DB: "UPDATE outbox_messages SET status = Processed"
     end
 ```
 
@@ -143,8 +143,8 @@ await pipeline.ExecuteAsync(async ct =>
 
 ## 5. Outbox Processing Simulator
 ```csharp
-const string pendingMessagesSql = "SELECT id, message_type AS MessageType, payload, status FROM outbox_messages WHERE status = 'Pending';";
-var pendingMessages = await connection.QueryAsync(pendingMessagesSql);
+const string pendingMessagesSql = "SELECT id AS Id, message_type AS MessageType, payload AS Payload, status AS Status FROM outbox_messages WHERE status = 'Pending';";
+var pendingMessages = await connection.QueryAsync<OutboxRecord>(pendingMessagesSql);
 
 foreach (var msg in pendingMessages)
 {
@@ -153,7 +153,7 @@ foreach (var msg in pendingMessages)
     // Mark as processed
     await connection.ExecuteAsync(
         "UPDATE outbox_messages SET status = 'Processed', processed_at = @ProcessedAt WHERE id = @Id;",
-        new { Id = msg.id, ProcessedAt = DateTime.UtcNow.ToString("o") });
+        new { msg.Id, ProcessedAt = DateTime.UtcNow.ToString("o", CultureInfo.InvariantCulture) });
 }
 ```
 

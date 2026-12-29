@@ -9,13 +9,10 @@ using AwesomeAssertions;
 using EricksonLopez.DapperExtensions.MultiMap;
 using EricksonLopez.SqlBuilder;
 using EricksonLopez.SqlBuilder.Abstractions;
-using EricksonLopez.SqlBuilder.Sqlite;
 using Microsoft.Data.Sqlite;
 using Xunit;
 
 namespace EricksonLopez.DapperExtensions.Tests.MultiMap;
-
-// ─── Domain fixtures ──────────────────────────────────────────────────────────
 
 public sealed class Order
 {
@@ -103,8 +100,6 @@ public sealed class OrderMapper : IDataReaderMapper<Order>
     }
 }
 
-// ─── Tests ───────────────────────────────────────────────────────────────────
-
 public sealed class MultiMapBuilderTests : IAsyncLifetime
 {
     private static readonly ISqlQuery _fakeQuery = Sql.Raw("SELECT 1");
@@ -134,8 +129,6 @@ public sealed class MultiMapBuilderTests : IAsyncLifetime
         await _connection.DisposeAsync();
     }
 
-    // ─── Query() factory ────────────────────────────────────────────────
-
     [Fact]
     public void Query_WithNullQuery_ThrowsArgumentNullException()
     {
@@ -149,8 +142,6 @@ public sealed class MultiMapBuilderTests : IAsyncLifetime
         var builder = MultiMapBuilder<Order>.Query(_fakeQuery);
         builder.Should().NotBeNull();
     }
-
-    // ─── Map() — fluent registration ────────────────────────────────────
 
     [Fact]
     public void Map_WithNullSplitOn_ThrowsArgumentException()
@@ -204,7 +195,7 @@ public sealed class MultiMapBuilderTests : IAsyncLifetime
     }
 
     [Fact]
-    public void Map_CombinerHandlesEmptyPartsGracefully()
+    public void Map_EmptyParts_HandlesGracefully()
     {
         var builder = MultiMapBuilder<Order>.Query(_fakeQuery)
             .Map<Customer>("customer_id", (o, c) => { o.Customer = c; return o; });
@@ -214,8 +205,6 @@ public sealed class MultiMapBuilderTests : IAsyncLifetime
 
         result.Should().BeSameAs(order);
     }
-
-    // ─── SplitOn property ───────────────────────────────────────────────
 
     [Fact]
     public void SplitOn_NoMappings_ReturnsEmptyString()
@@ -259,8 +248,6 @@ public sealed class MultiMapBuilderTests : IAsyncLifetime
         builder.SplitOn.Should().Be("c_id,p_id,a1_id,a2_id,a3_id,a4_id,a5_id,a6_id");
     }
 
-    // ─── Types property ─────────────────────────────────────────────────
-
     [Fact]
     public void Types_NoMappings_ContainsOnlyRootType()
     {
@@ -277,8 +264,6 @@ public sealed class MultiMapBuilderTests : IAsyncLifetime
 
         builder.Types.Should().Equal(typeof(Order), typeof(Customer), typeof(Product));
     }
-
-    // ─── QueryAsync & QueryFirstOrDefaultAsync (Dapper & AOT paths) ────
 
     [Fact]
     public async Task QueryAsync_Guards_CheckNullArguments()
@@ -510,8 +495,6 @@ public sealed class MultiMapBuilderTests : IAsyncLifetime
         emptyResult.Should().BeNull();
     }
 
-    // ─── QueryGroupedAsync AOT path ─────────────────────────────────────
-
     [Fact]
     public async Task QueryGroupedAsync_Guards_CheckNullArguments()
     {
@@ -602,8 +585,6 @@ public sealed class MultiMapBuilderTests : IAsyncLifetime
         emptyOrder.Should().BeNull();
     }
 
-    // ─── AotMultiMapReader Direct Tests ─────────────────────────────────
-
     [Fact]
     public async Task AotMultiMapReader_QueryAotAsync_ReadsAndSplitsProperly()
     {
@@ -656,10 +637,8 @@ public sealed class MultiMapBuilderTests : IAsyncLifetime
         results[0].Customer!.Name.Should().Be("Alice");
     }
 
-    // ─── MultiMapDescriptor & IDataReaderMapper Tests ───────────────────
-
     [Fact]
-    public void MultiMapDescriptor_InitializesAllProperties()
+    public void MultiMapDescriptor_Constructed_InitializesAllProperties()
     {
         var type = typeof(Order);
         var columns = new[] { "id", "total" };
@@ -674,7 +653,7 @@ public sealed class MultiMapBuilderTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task IDataReaderMapper_CanMapFromDataReader()
+    public async Task IDataReaderMapper_ValidDataReader_MapsEntityCorrectly()
     {
         await using var cmd = _connection.CreateCommand();
         cmd.CommandText = "SELECT 10 AS id, 99.5 AS total;";
@@ -682,7 +661,7 @@ public sealed class MultiMapBuilderTests : IAsyncLifetime
         var readSuccess = await reader.ReadAsync();
         readSuccess.Should().BeTrue();
 
-        IDataReaderMapper<Order> mapper = new OrderMapper();
+        OrderMapper mapper = new();
         var mapped = mapper.Map(reader);
 
         mapped.Should().NotBeNull();
@@ -732,4 +711,245 @@ public sealed class MultiMapBuilderTests : IAsyncLifetime
 
         emptyResult.Should().BeNull();
     }
+
+    private sealed class SlicedParentOrder
+    {
+        public int Id { get; set; }
+        public string Name { get; set; } = "";
+        public SlicedChildCustomer? Customer { get; set; }
+
+        public static Func<IDataReader, object> GetMultiMapReaderFactory()
+            => static reader => new SlicedParentOrder
+            {
+                Id = reader.GetInt32(reader.GetOrdinal("Id")),
+                Name = reader.GetString(reader.GetOrdinal("Name"))
+            };
+    }
+
+    private sealed class SlicedChildCustomer
+    {
+        public int Id { get; set; }
+        public string Name { get; set; } = "";
+
+        public static Func<IDataReader, object> GetMultiMapReaderFactory()
+            => static reader => new SlicedChildCustomer
+            {
+                Id = reader.GetInt32(reader.GetOrdinal("Id")),
+                Name = reader.GetString(reader.GetOrdinal("Name"))
+            };
+    }
+
+    [Fact]
+    public async Task QueryAsync_And_QueryGroupedAsync_AotPath_IsolatesDuplicateColumnNamesViaSlicedDataReader()
+    {
+        // Both parent and child select columns named "Id" and "Name".
+        // Without SlicedDataReader, reader.GetOrdinal("Id") in SlicedChildCustomer would return 0 (the parent's Id).
+        var query = Sql.Raw("SELECT 1 AS Id, 'Order-Alpha' AS Name, 99 AS Id, 'Customer-Beta' AS Name;");
+
+        var ungrouped = (await MultiMapBuilder<SlicedParentOrder>.Query(query)
+            .Map<SlicedChildCustomer>("Id", (o, c) => { o.Customer = c; return o; })
+            .QueryAsync(_connection, _compiler))
+            .ToList();
+
+        ungrouped.Should().ContainSingle();
+        ungrouped[0].Id.Should().Be(1);
+        ungrouped[0].Name.Should().Be("Order-Alpha");
+        ungrouped[0].Customer.Should().NotBeNull();
+        ungrouped[0].Customer!.Id.Should().Be(99);
+        ungrouped[0].Customer!.Name.Should().Be("Customer-Beta");
+
+        var grouped = (await MultiMapBuilder<SlicedParentOrder>.Query(query)
+            .Map<SlicedChildCustomer>("Id", (o, c) => { o.Customer = c; return o; })
+            .QueryGroupedAsync(_connection, _compiler, o => o.Id))
+            .ToList();
+
+        grouped.Should().ContainSingle();
+        grouped[0].Id.Should().Be(1);
+        grouped[0].Customer!.Id.Should().Be(99);
+        grouped[0].Customer!.Name.Should().Be("Customer-Beta");
+    }
+
+    [Fact]
+    public async Task QueryAsync_And_QueryGroupedAsync_DapperFallbackPath_RespectsCancellationDuringMapping()
+    {
+        var query = Sql.Raw("""
+            SELECT 1 AS Id, 100.0 AS Total, 10 AS Id, 'Alice' AS Name
+            UNION ALL
+            SELECT 2 AS Id, 200.0 AS Total, 20 AS Id, 'Bob' AS Name;
+            """);
+
+        using var cts1 = new CancellationTokenSource();
+        var builder1 = MultiMapBuilder<Order>
+            .Query(query)
+            .Map<Customer>("Id", (o, c) =>
+            {
+                cts1.Cancel();
+                o.Customer = c;
+                return o;
+            });
+
+        var act1 = async () => await builder1.QueryAsync(_connection, _compiler, cancellationToken: cts1.Token);
+        await act1.Should().ThrowAsync<OperationCanceledException>();
+
+        using var cts2 = new CancellationTokenSource();
+        var builder2 = MultiMapBuilder<Order>
+            .Query(query)
+            .Map<Customer>("Id", (o, c) =>
+            {
+                cts2.Cancel();
+                o.Customer = c;
+                return o;
+            });
+
+        var act2 = async () => await builder2.QueryGroupedAsync(_connection, _compiler, o => o.Id, cancellationToken: cts2.Token);
+        await act2.Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    private readonly struct ValueTypeTag : IDataReaderMapper<ValueTypeTag>
+    {
+        public int TagId { get; init; }
+        public string Label { get; init; }
+
+        public ValueTypeTag Map(IDataReader reader) => new()
+        {
+            TagId = reader.GetInt32(reader.GetOrdinal("TagId")),
+            Label = reader.GetString(reader.GetOrdinal("Label"))
+        };
+    }
+
+    private sealed class DefaultStaticVirtualMapper : IDataReaderMapper<DefaultStaticVirtualMapper>
+    {
+        public DefaultStaticVirtualMapper Map(IDataReader reader) => new();
+        public static Func<IDataReader, object>? InvokeDefaultFactory<TMapper>() where TMapper : IDataReaderMapper<TMapper>
+            => TMapper.GetMultiMapReaderFactory();
+    }
+
+    [Fact]
+    public async Task QueryAsync_WithValueTypeStructImplementingIDataReaderMapper_HydratesViaAotPath()
+    {
+        DefaultStaticVirtualMapper.InvokeDefaultFactory<DefaultStaticVirtualMapper>().Should().BeNull();
+
+        var query = Sql.Raw("SELECT 1 AS Id, 'Order-1' AS Name, 42 AS TagId, 'Priority' AS Label;");
+        ValueTypeTag capturedTag = default;
+
+        var orders = (await MultiMapBuilder<SlicedParentOrder>.Query(query)
+            .Map<ValueTypeTag>("TagId", (order, tag) =>
+            {
+                capturedTag = tag;
+                return order;
+            })
+            .QueryAsync(_connection, _compiler))
+            .ToList();
+
+        orders.Should().ContainSingle();
+        orders[0].Id.Should().Be(1);
+        capturedTag.TagId.Should().Be(42);
+        capturedTag.Label.Should().Be("Priority");
+    }
+
+    [Fact]
+    public async Task QueryAsync_And_QueryGroupedAsync_DapperFallbackPath_PropagatesCancellationTokenToUnderlyingCommand()
+    {
+        var query = Sql.Raw("SELECT 1 AS Id, 100.0 AS Total, 10 AS Id, 'Alice' AS Name;");
+
+        using var cts1 = new CancellationTokenSource();
+        using var conn1 = new CancellationObservingConnection(_connection, cts1);
+        var act1 = async () => await MultiMapBuilder<Order>
+            .Query(query)
+            .Map<Customer>("Id", (o, c) => { o.Customer = c; return o; })
+            .QueryAsync(conn1, _compiler, cancellationToken: cts1.Token);
+
+        await act1.Should().ThrowAsync<OperationCanceledException>();
+        conn1.CommandObservedNonCancelableToken.Should().BeFalse();
+
+        using var cts2 = new CancellationTokenSource();
+        using var conn2 = new CancellationObservingConnection(_connection, cts2);
+        var act2 = async () => await MultiMapBuilder<Order>
+            .Query(query)
+            .Map<Customer>("Id", (o, c) => { o.Customer = c; return o; })
+            .QueryGroupedAsync(conn2, _compiler, o => o.Id, cancellationToken: cts2.Token);
+
+        await act2.Should().ThrowAsync<OperationCanceledException>();
+        conn2.CommandObservedNonCancelableToken.Should().BeFalse();
+    }
+
+    private sealed class CancellationObservingConnection(SqliteConnection inner, CancellationTokenSource ctsToCancelOnExecute) : System.Data.Common.DbConnection
+    {
+        public bool CommandObservedNonCancelableToken { get; private set; }
+
+        [System.Diagnostics.CodeAnalysis.AllowNull]
+        public override string ConnectionString
+        {
+            get => inner.ConnectionString;
+            set => inner.ConnectionString = value;
+        }
+
+        public override string Database => inner.Database;
+        public override string DataSource => inner.DataSource;
+        public override string ServerVersion => inner.ServerVersion;
+        public override ConnectionState State => inner.State;
+        public override void ChangeDatabase(string databaseName) => inner.ChangeDatabase(databaseName);
+        public override void Close() => inner.Close();
+        public override void Open() => inner.Open();
+        protected override System.Data.Common.DbTransaction BeginDbTransaction(IsolationLevel isolationLevel) => inner.BeginTransaction(isolationLevel);
+        protected override System.Data.Common.DbCommand CreateDbCommand() => new CancellationObservingCommand(inner.CreateCommand(), this, ctsToCancelOnExecute);
+
+        private sealed class CancellationObservingCommand(SqliteCommand innerCmd, CancellationObservingConnection parent, CancellationTokenSource cts) : System.Data.Common.DbCommand
+        {
+            [System.Diagnostics.CodeAnalysis.AllowNull]
+            public override string CommandText
+            {
+                get => innerCmd.CommandText;
+                set => innerCmd.CommandText = value;
+            }
+
+            public override int CommandTimeout
+            {
+                get => innerCmd.CommandTimeout;
+                set => innerCmd.CommandTimeout = value;
+            }
+
+            public override CommandType CommandType
+            {
+                get => innerCmd.CommandType;
+                set => innerCmd.CommandType = value;
+            }
+
+            public override bool DesignTimeVisible { get; set; }
+            public override UpdateRowSource UpdatedRowSource
+            {
+                get => innerCmd.UpdatedRowSource;
+                set => innerCmd.UpdatedRowSource = value;
+            }
+
+            protected override System.Data.Common.DbConnection? DbConnection { get; set; }
+            protected override System.Data.Common.DbParameterCollection DbParameterCollection => innerCmd.Parameters;
+            protected override System.Data.Common.DbTransaction? DbTransaction
+            {
+                get => innerCmd.Transaction;
+                set => innerCmd.Transaction = value as SqliteTransaction;
+            }
+
+            public override void Cancel() => innerCmd.Cancel();
+            public override int ExecuteNonQuery() => innerCmd.ExecuteNonQuery();
+            public override object? ExecuteScalar() => innerCmd.ExecuteScalar();
+            public override void Prepare() => innerCmd.Prepare();
+            protected override System.Data.Common.DbParameter CreateDbParameter() => innerCmd.CreateParameter();
+            protected override System.Data.Common.DbDataReader ExecuteDbDataReader(CommandBehavior behavior) => innerCmd.ExecuteReader(behavior);
+
+            protected override async Task<System.Data.Common.DbDataReader> ExecuteDbDataReaderAsync(CommandBehavior behavior, CancellationToken cancellationToken)
+            {
+                if (!cancellationToken.CanBeCanceled)
+                {
+                    parent.CommandObservedNonCancelableToken = true;
+                }
+
+                cts.Cancel();
+                cancellationToken.ThrowIfCancellationRequested();
+                return await innerCmd.ExecuteReaderAsync(behavior, cancellationToken);
+            }
+        }
+    }
 }
+
+

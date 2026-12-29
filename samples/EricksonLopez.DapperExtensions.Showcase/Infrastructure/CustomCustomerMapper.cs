@@ -7,9 +7,6 @@ using EricksonLopez.DapperExtensions.Showcase.Models;
 
 namespace EricksonLopez.DapperExtensions.Showcase.Infrastructure;
 
-/// <summary>
-/// Custom manual IDataReaderMapper implementation for AOT hydration.
-/// </summary>
 public sealed class CustomCustomerMapper : IDataReaderMapper<Customer>
 {
     public Customer Map(IDataReader reader)

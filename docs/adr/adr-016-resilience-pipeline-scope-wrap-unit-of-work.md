@@ -13,21 +13,22 @@ When combining transactional operations with resilience pipelines, there are two
 ```csharp
 await using var uow = await connection.BeginUnitOfWorkAsync();
 
-// BAD: Retrying inside an active transaction corrupts the transaction state.
-// If the first attempt partially executes, the retry runs against a dirty transaction.
+// BAD: Retrying inside an active transaction corrupts the transaction state (e.g. PostgreSQL 25P02).
+// If the first attempt partially executes, the retry runs against a poisoned transaction.
 IResiliencePipeline resilientPipeline = SqlResilienceDefaults.ForPostgreSqlPipeline();
-await connection.ExecuteWithResilienceAsync(insertSql, query, resilientPipeline);
+await connection.ExecuteWithResilienceAsync(insertSql, resilientPipeline, param: orderParams, transaction: uow.Transaction);
 ```
 
-**Strategy B — Wrap the entire Unit of Work in the resilience pipeline (CORRECT):**
+**Strategy B — Wrap connection acquisition and the entire Unit of Work in the resilience pipeline (CORRECT):**
 ```csharp
 IResiliencePipeline resilientPipeline = SqlResilienceDefaults.ForPostgreSqlPipeline();
 
 await resilientPipeline.ExecuteAsync(async ct =>
 {
+    await using var connection = await connectionFactory(ct);
     await using var uow = await connection.BeginUnitOfWorkAsync(cancellationToken: ct);
-    await connection.ExecuteAsync(insertOrderSql, orderParams, uow.Transaction);
-    await connection.ExecuteAsync(insertLinesSql, linesParams, uow.Transaction);
+    await connection.ExecuteAsync(new CommandDefinition(insertOrderSql, orderParams, uow.Transaction, cancellationToken: ct));
+    await connection.ExecuteAsync(new CommandDefinition(insertLinesSql, linesParams, uow.Transaction, cancellationToken: ct));
     await uow.CommitAsync(ct);
 }, cancellationToken);
 ```
@@ -44,7 +45,10 @@ Specifically:
 3. The `WithUnitOfWorkAsync` helper can be used inside the pipeline delegate:
    ```csharp
    await pipeline.ExecuteAsync(async ct =>
-       await connection.WithUnitOfWorkAsync(async (uow, ct) => { ... }, ct),
+       await connection.WithUnitOfWorkAsync(async (uow, token) =>
+       {
+           await connection.ExecuteAsync(new CommandDefinition(insertOrderSql, orderParams, uow.Transaction, cancellationToken: token));
+       }, cancellationToken: ct),
    cancellationToken);
    ```
 

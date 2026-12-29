@@ -3,6 +3,22 @@ const fs = require('fs');
 const path = require('path');
 
 const MAX_REPORT_AGE_DAYS = 7;
+const EXPECTED_PACKAGE_COUNT = 12;
+
+/**
+ * Parses optional "(passed/total packages ...)" count from commit status description.
+ * @param {string} description
+ * @returns {{ passed: number, total: number } | null}
+ */
+function parsePackageCountsFromDescription(description) {
+  if (!description) return null;
+  const match = /\((\d+)\s*\/\s*(\d+)\s+packages\b/i.exec(description);
+  if (!match) return null;
+  return {
+    passed: Number.parseInt(match[1], 10),
+    total: Number.parseInt(match[2], 10),
+  };
+}
 
 /**
  * Loads threshold configuration from stryker-config.json (Single Source of Truth).
@@ -160,8 +176,7 @@ async function verifyMutationGate({ github, context, core }) {
       });
 
       const runs = runsResp.data.workflow_runs || [];
-      const successfulRun = runs.find(r => r.conclusion === 'success');
-      const selectedRun = successfulRun || runs[0];
+      const selectedRun = runs[0];
 
       if (selectedRun) {
         evaluatedCommit = selectedRun.head_sha;
@@ -236,17 +251,25 @@ async function verifyMutationGate({ github, context, core }) {
         console.log(`[INFO] 🔄 ${triggerReason}. Fresh Stryker execution required.`);
       }
     } catch (err) {
-      console.warn(`[WARN] Could not compare commits for code drift analysis: ${err.message}`);
+      needsStryker = true;
+      triggerReason = `Condition 3 (Code Drift Indeterminate): Could not compare commits (${err.message})`;
+      console.warn(`[WARN] ${triggerReason}. Failing closed — fresh Stryker execution required.`);
     }
   }
 
-  // Condition 4: Previous run had failed threshold or non-success state
+  // Condition 4: Previous run had failed threshold, incomplete package matrix, or non-success state
   if (!needsStryker) {
     const scoreValue = mutationScore !== null ? mutationScore : (statusState === 'success' ? 100.0 : 0.0);
     const evaluation = evaluateScore(scoreValue, thresholds);
-    if (!evaluation.passedBreak || statusState !== 'success') {
+    const pkgCounts = parsePackageCountsFromDescription(statusDescription);
+    const incompleteMatrix = pkgCounts !== null &&
+      (pkgCounts.total < EXPECTED_PACKAGE_COUNT || pkgCounts.passed < EXPECTED_PACKAGE_COUNT);
+
+    if (!evaluation.passedBreak || statusState !== 'success' || incompleteMatrix) {
       needsStryker = true;
-      triggerReason = `Condition 4 (Gate Failure): Previous Stryker report on 'main' achieved ${scoreValue}% (< break threshold ${thresholds.break}%) or state was '${statusState}'`;
+      triggerReason = incompleteMatrix
+        ? `Condition 4 (Incomplete Matrix): Previous Stryker report covered ${pkgCounts.passed}/${pkgCounts.total} packages (expected ${EXPECTED_PACKAGE_COUNT}/${EXPECTED_PACKAGE_COUNT})`
+        : `Condition 4 (Gate Failure): Previous Stryker report on 'main' achieved ${scoreValue}% (< break threshold ${thresholds.break}%) or state was '${statusState}'`;
       console.log(`[INFO] 🔄 ${triggerReason}. Re-running Stryker mutation testing.`);
     }
   }
@@ -316,5 +339,7 @@ module.exports = verifyMutationGate;
 module.exports.verifyMutationGate = verifyMutationGate;
 module.exports.loadThresholds = loadThresholds;
 module.exports.parseScoreFromDescription = parseScoreFromDescription;
+module.exports.parsePackageCountsFromDescription = parsePackageCountsFromDescription;
 module.exports.evaluateScore = evaluateScore;
 module.exports.MAX_REPORT_AGE_DAYS = MAX_REPORT_AGE_DAYS;
+module.exports.EXPECTED_PACKAGE_COUNT = EXPECTED_PACKAGE_COUNT;

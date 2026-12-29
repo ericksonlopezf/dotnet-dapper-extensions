@@ -14,8 +14,8 @@ The test suite strictly adheres to foundational software quality and reliability
    - Unit tests execute 100% in-memory in under 3 seconds with zero network calls or external daemon requirements.
    - Virtualized time for resilience pipelines via `FakeTimeProvider`.
    - Zero mutable static state (`BulkInsertInternalAsync` with direct delegate injection instead of global mutable hooks).
-3. **Exhaustive Multi-Targeting**:
-   - Every test project compiles and executes natively against **.NET 8.0**, **.NET 9.0**, and **.NET 10.0**.
+3. **Pure .NET 10.0 LTS Targeting**:
+   - Every test project compiles and executes natively against **.NET 10.0 LTS** (`net10.0`).
 4. **Quality Gates**:
    - Line code coverage > 90% (ecosystem average > 94%).
    - Zero surviving mutants across critical infrastructure (Polly resilience, UnitOfWork, Pagination).

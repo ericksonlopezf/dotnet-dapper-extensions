@@ -4,6 +4,7 @@
 ## Affected Packages
 <!-- Select all packages affected by this Pull Request -->
 - [ ] `EricksonLopez.DapperExtensions` (Core)
+- [ ] `EricksonLopez.DapperExtensions.Analyzers`
 - [ ] `EricksonLopez.DapperExtensions.DependencyInjection`
 - [ ] `EricksonLopez.DapperExtensions.HealthChecks`
 - [ ] `EricksonLopez.DapperExtensions.MariaDb`

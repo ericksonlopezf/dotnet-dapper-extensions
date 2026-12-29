@@ -1,0 +1,5 @@
+<Project>
+  <ItemGroup Condition="'$(PublishAot)' == 'true'">
+    <RdXmlFile Include="$(MSBuildThisFileDirectory)rd.xml" />
+  </ItemGroup>
+</Project>

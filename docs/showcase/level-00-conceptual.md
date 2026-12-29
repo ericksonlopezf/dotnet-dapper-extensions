@@ -18,17 +18,17 @@ While Dapper provides unmatched developer control over SQL queries and row mater
 
 ```mermaid
 graph TD
-    App[Application Layer] --> Res[Polly v8 Resilience Pipeline]
-    Res --> UoW[IUnitOfWork Transaction Boundary]
-    UoW --> Extensions[EricksonLopez.DapperExtensions Core]
-    Extensions --> Dialects{Target Dialect}
-    Dialects -->|PostgreSQL| Pg[UNNEST Array Bulk & JSONB]
-    Dialects -->|SQL Server| Ms[SqlBulkCopy & JSON]
-    Dialects -->|MySQL / MariaDB| My[Batch VALUES & JSON]
-    Dialects -->|Oracle| Ora[BulkBuilder & JSON]
-    Dialects -->|SQLite| Lite[In-Memory / File Batching]
-    Extensions --> Telemetry[OpenTelemetry & HealthChecks]
-    Extensions --> AOT[Roslyn Source Generator [SqlEntity]]
+    App["Application Layer"] --> Res["Polly v8 Resilience Pipeline"]
+    Res --> UoW["IUnitOfWork Transaction Boundary"]
+    UoW --> Extensions["EricksonLopez.DapperExtensions Core"]
+    Extensions --> Dialects{"Target Dialect"}
+    Dialects -->|PostgreSQL| Pg["UNNEST Array Bulk & JSONB"]
+    Dialects -->|SQL Server| Ms["SqlBulkCopy & JSON"]
+    Dialects -->|"MySQL / MariaDB"| My["Batch VALUES & JSON"]
+    Dialects -->|Oracle| Ora["BulkBuilder & JSON"]
+    Dialects -->|SQLite| Lite["In-Memory / File Batching"]
+    Extensions --> Telemetry["OpenTelemetry & HealthChecks"]
+    Extensions --> AOT["Roslyn Source Generator [SqlEntity]"]
 ```
 
 ---

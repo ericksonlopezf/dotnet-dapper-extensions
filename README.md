@@ -9,10 +9,10 @@ High-performance, Native AOT-ready infrastructure extensions for Dapper across P
 [![NuGet](https://img.shields.io/nuget/v/EricksonLopez.DapperExtensions?style=for-the-badge&logo=nuget&logoColor=white&color=512BD4)](https://www.nuget.org/packages/EricksonLopez.DapperExtensions)
 [![NuGet Downloads](https://img.shields.io/nuget/dt/EricksonLopez.DapperExtensions?style=for-the-badge&logo=nuget&logoColor=white&color=004880)](https://www.nuget.org/packages/EricksonLopez.DapperExtensions)
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg?style=for-the-badge)](https://github.com/ericksonlopezf/dotnet-dapper-extensions/blob/main/LICENSE)
-[![.NET](https://img.shields.io/badge/.NET_8_%7C_9_%7C_10-512BD4?style=for-the-badge&logo=dotnet&logoColor=white)](https://dotnet.microsoft.com)
+[![.NET](https://img.shields.io/badge/.NET_10_LTS-512BD4?style=for-the-badge&logo=dotnet&logoColor=white)](https://dotnet.microsoft.com)
 [![NativeAOT](https://img.shields.io/badge/NativeAOT-Compatible-brightgreen?style=for-the-badge)](https://learn.microsoft.com/en-us/dotnet/core/deploying/native-aot)
 
-**EricksonLopez.DapperExtensions** is an enterprise-grade, Native AOT-ready infrastructure suite engineered for **Dapper** in modern .NET (`.NET 8`, `.NET 9`, and `.NET 10`). Built on the core philosophy of **"Raw SQL, Managed Infrastructure"**, it eliminates the boilerplate and failure modes of raw ADO.NET while retaining 100% developer control over SQL text, query semantics, and execution plans. It provides async Unit of Work transaction lifecycles, nested savepoint rollbacks, dialect-aware Polly v8 transient fault resilience, single-round-trip bulk operations, keyset pagination, zero-reflection Roslyn source-generated hydration (when using `[SqlEntity]` and `EricksonLopez.DapperExtensions.SourceGenerators`), and full OpenTelemetry distributed tracing and metrics.
+**EricksonLopez.DapperExtensions** is a Native AOT-ready infrastructure library suite for **Dapper** on `.NET 10 LTS`. Built on the core philosophy of **"Raw SQL, Managed Infrastructure"**, it eliminates the boilerplate and failure modes of raw ADO.NET while retaining 100% developer control over SQL text, query semantics, and execution plans. It provides async Unit of Work transaction lifecycles, nested savepoint rollbacks, dialect-aware Polly v8 transient fault resilience, single-round-trip bulk operations, keyset pagination, zero-reflection Roslyn source-generated hydration (when using `[SqlEntity]` and `EricksonLopez.DapperExtensions.SourceGenerators`), and full OpenTelemetry distributed tracing and metrics.
 
 ---
 
@@ -54,7 +54,7 @@ High-performance, Native AOT-ready infrastructure extensions for Dapper across P
 
 - **Resilient Unit of Work & Savepoint-Aware Retry (ADR-014, ADR-016)**: Enforces transactional integrity by wrapping entire units of work within Polly v8 resilience pipelines, or isolating partial sub-operations inside named `ISavepoint` blocks with deterministic rollbacks.
 - **Keyset (Cursor-Based) Pagination**: Provides $O(\log N)$ index seek pagination (`QueryCursorPagedAsync`) that maintains sub-millisecond execution times regardless of dataset depth.
-- **Dialect-Native Bulk Streaming**: Achieves up to **33.1x higher throughput** and **96% lower GC allocations** via PostgreSQL `UNNEST` array streaming, SQL Server streaming `SqlBulkCopy`, and parameterized multi-row builders.
+- **Dialect-Native Bulk Streaming**: Achieves multi-order-of-magnitude higher throughput and **~94–95% lower GC allocations** via PostgreSQL `UNNEST` array streaming, SQL Server streaming `SqlBulkCopy`, and parameterized multi-row builders.
 - **Zero-Reflection Roslyn Source Generators (ADR-013)**: Automatically emits compile-time static mapping methods (`ReadFromDataReader`, `GetMultiMapReaderFactory`) for classes annotated with `[SqlEntity]`, delivering 100% Native AOT compliance without reflection or IL emit.
 - **High-Efficiency Multi-Map Grouping (ADR-007)**: Hydrates complex 1:N and N:M object graphs with automatic root deduplication without allocating intermediary LINQ groupings.
 - **Full Observability & Health Probes (ADR-010, ADR-011)**: Native `ActivitySource` tracing, BCL `Meter` latency metrics, and ASP.NET Core database health check probes out of the box.
@@ -72,13 +72,13 @@ High-performance, Native AOT-ready infrastructure extensions for Dapper across P
 - 🏷️ **Modern Type Handlers**: Built-in, zero-overhead handlers for `DateOnly`, `TimeOnly`, JSON/JSONB (`JsonSerializerContext` AOT-safe), and string-mapped enums.
 - 📊 **Enterprise Observability**: Distributed tracing via OpenTelemetry `ActivitySource` ("`EricksonLopez.DapperExtensions`") and execution latency `Meter` metrics.
 - 🏥 **Database Health Checks**: ASP.NET Core `IHealthCheck` providers with dialect-specific ping probes for Kubernetes readiness and liveness endpoints.
-- 🌊 **Async Streaming**: `DapperStreamingExtensions.StreamAsync<T>` provides unbuffered `IAsyncEnumerable<T>` streaming with O(1) memory profile for the streaming operation itself (10K+ rows). Note: if the caller accumulates results, overall memory is O(N). Not AOT-safe; use `MultiMapBuilder<T>` with `[SqlEntity]` for fully AOT-compatible streaming.
+- 🌊 **Async Streaming**: `DapperStreamingExtensions.StreamAsync<T>` provides unbuffered `IAsyncEnumerable<T>` streaming with O(1) memory profile for the streaming operation itself (10K+ rows). Note: if the caller accumulates results, overall memory is O(N). Zero-reflection Native AOT streaming is automatically used when `T` is decorated with `[SqlEntity]`; unannotated POJOs use Dapper's reflection row parser.
 
 ---
 
 ## 📦 Ecosystem
 
-All 11 packages in the **EricksonLopez.DapperExtensions** ecosystem are versioned, built, signed, and published together with Central Package Management (CPM):
+All 12 packages in the **EricksonLopez.DapperExtensions** ecosystem are versioned, built, signed, and published together with Central Package Management (CPM):
 
 | Package | Version | Description |
 |---|---|---|
@@ -86,7 +86,8 @@ All 11 packages in the **EricksonLopez.DapperExtensions** ecosystem are versione
 | [`EricksonLopez.DapperExtensions.DependencyInjection`](https://www.nuget.org/packages/EricksonLopez.DapperExtensions.DependencyInjection) | [![NuGet](https://img.shields.io/nuget/v/EricksonLopez.DapperExtensions.DependencyInjection?style=flat-square)](https://www.nuget.org/packages/EricksonLopez.DapperExtensions.DependencyInjection) | `IServiceCollection` extensions (`AddDapperExtensions`) for ASP.NET Core and .NET Generic Host. |
 | [`EricksonLopez.DapperExtensions.HealthChecks`](https://www.nuget.org/packages/EricksonLopez.DapperExtensions.HealthChecks) | [![NuGet](https://img.shields.io/nuget/v/EricksonLopez.DapperExtensions.HealthChecks?style=flat-square)](https://www.nuget.org/packages/EricksonLopez.DapperExtensions.HealthChecks) | ASP.NET Core `IHealthCheck` database probes with latency telemetry. |
 | [`EricksonLopez.DapperExtensions.OpenTelemetry`](https://www.nuget.org/packages/EricksonLopez.DapperExtensions.OpenTelemetry) | [![NuGet](https://img.shields.io/nuget/v/EricksonLopez.DapperExtensions.OpenTelemetry?style=flat-square)](https://www.nuget.org/packages/EricksonLopez.DapperExtensions.OpenTelemetry) | OpenTelemetry distributed tracing (`ActivitySource`) and execution latency metrics (`Meter`). |
-| [`EricksonLopez.DapperExtensions.SourceGenerators`](https://www.nuget.org/packages/EricksonLopez.DapperExtensions.SourceGenerators) | [![NuGet](https://img.shields.io/nuget/v/EricksonLopez.DapperExtensions.SourceGenerators?style=flat-square)](https://www.nuget.org/packages/EricksonLopez.DapperExtensions.SourceGenerators) | Roslyn Incremental Generator for compile-time zero-reflection Native AOT `[SqlEntity]` mapping. |
+| [`EricksonLopez.DapperExtensions.SourceGenerators`](https://www.nuget.org/packages/EricksonLopez.DapperExtensions.SourceGenerators) | [![NuGet](https://img.shields.io/nuget/v/EricksonLopez.DapperExtensions.SourceGenerators?style=flat-square)](https://www.nuget.org/packages/EricksonLopez.DapperExtensions.SourceGenerators) | Roslyn Incremental Generator for compile-time zero-reflection Native AOT `[SqlEntity]` mapping (`EL_DAP002`). |
+| [`EricksonLopez.DapperExtensions.Analyzers`](https://www.nuget.org/packages/EricksonLopez.DapperExtensions.Analyzers) | [![NuGet](https://img.shields.io/nuget/v/EricksonLopez.DapperExtensions.Analyzers?style=flat-square)](https://www.nuget.org/packages/EricksonLopez.DapperExtensions.Analyzers) | Roslyn Diagnostic Analyzer (`NoDynamicDapperAnalyzer`, `EL_DAP001`) prohibiting `dynamic` Dapper materialization. |
 | [`EricksonLopez.DapperExtensions.PostgreSql`](https://www.nuget.org/packages/EricksonLopez.DapperExtensions.PostgreSql) | [![NuGet](https://img.shields.io/nuget/v/EricksonLopez.DapperExtensions.PostgreSql?style=flat-square)](https://www.nuget.org/packages/EricksonLopez.DapperExtensions.PostgreSql) | PostgreSQL `UNNEST` array bulk streaming, JSONB handler, and dialect keyset/offset pagination. |
 | [`EricksonLopez.DapperExtensions.SqlServer`](https://www.nuget.org/packages/EricksonLopez.DapperExtensions.SqlServer) | [![NuGet](https://img.shields.io/nuget/v/EricksonLopez.DapperExtensions.SqlServer?style=flat-square)](https://www.nuget.org/packages/EricksonLopez.DapperExtensions.SqlServer) | SQL Server `SqlBulkCopy` integration, JSON type handler, and `OFFSET...FETCH` / keyset pagination. |
 | [`EricksonLopez.DapperExtensions.MySql`](https://www.nuget.org/packages/EricksonLopez.DapperExtensions.MySql) | [![NuGet](https://img.shields.io/nuget/v/EricksonLopez.DapperExtensions.MySql?style=flat-square)](https://www.nuget.org/packages/EricksonLopez.DapperExtensions.MySql) | MySQL multi-row batch insert/upsert/delete, JSON handler, and `LIMIT...OFFSET` / keyset pagination. |
@@ -98,7 +99,8 @@ All 11 packages in the **EricksonLopez.DapperExtensions** ecosystem are versione
 
 ## 📚 Documentation
 
-> 🌐 **Official Documentation Hub:** [https://github.com/ericksonlopezf/dotnet-dapper-extensions/tree/main/docs](https://github.com/ericksonlopezf/dotnet-dapper-extensions/tree/main/docs)
+> 🌐 **Official Portal & Landing:** [ericksonlopez.dev/libraries/dapper-extensions/](https://ericksonlopez.dev/libraries/dapper-extensions/) · [Conceptual Docs](https://ericksonlopez.dev/docs/dapper-extensions/) · [API Reference](https://ericksonlopez.dev/api-reference/dapper-extensions/)  
+> 📚 **Repository Documentation Hub:** [https://github.com/ericksonlopezf/dotnet-dapper-extensions/tree/main/docs](https://github.com/ericksonlopezf/dotnet-dapper-extensions/tree/main/docs)
 
 ### 🎓 Step-by-Step Interactive Showcase (Levels 00 to 11)
 
@@ -117,7 +119,7 @@ The living, executable showcase project is available at [`samples/EricksonLopez.
 | [**Level 08**](https://github.com/ericksonlopezf/dotnet-dapper-extensions/blob/main/docs/showcase/level-08-customization.md) | **Customization** | Custom `ISqlTransientErrorDetector`, custom `MoneyTypeHandler`, custom AOT mappers | [CustomDetectorAndHandlerDemo.cs](https://github.com/ericksonlopezf/dotnet-dapper-extensions/blob/main/samples/EricksonLopez.DapperExtensions.Showcase/Levels/Level08_Customization/CustomDetectorAndHandlerDemo.cs) |
 | [**Level 09**](https://github.com/ericksonlopezf/dotnet-dapper-extensions/blob/main/docs/showcase/level-09-observability-and-health.md) | **Observability & Health Checks** | OpenTelemetry distributed tracing (`ActivitySource`), metrics (`Meter`), database probes (`DapperHealthCheck`) | [OpenTelemetryAndHealthChecksDemo.cs](https://github.com/ericksonlopezf/dotnet-dapper-extensions/blob/main/samples/EricksonLopez.DapperExtensions.Showcase/Levels/Level09_ObservabilityAndHealth/OpenTelemetryAndHealthChecksDemo.cs) |
 | [**Level 10**](https://github.com/ericksonlopezf/dotnet-dapper-extensions/blob/main/docs/showcase/level-10-enterprise-architecture.md) | **Enterprise Architecture** | Transactional Outbox pattern, domain repositories with `IUnitOfWork`, resilient sagas with savepoints | [EnterprisePatternsDemo.cs](https://github.com/ericksonlopezf/dotnet-dapper-extensions/blob/main/samples/EricksonLopez.DapperExtensions.Showcase/Levels/Level10_EnterpriseArchitecture/EnterprisePatternsDemo.cs) |
-| [**Level 11**](https://github.com/ericksonlopezf/dotnet-dapper-extensions/blob/main/docs/showcase/level-11-comprehensive-api-coverage.md) | **Comprehensive API Coverage** | Living verification of 20+ exposed methods across all 14 resilience pipelines, 6 dialect registrars, streaming, and grouped multimap | [Level11_ComprehensiveApiCoverageDemo.cs](https://github.com/ericksonlopezf/dotnet-dapper-extensions/blob/main/samples/EricksonLopez.DapperExtensions.Showcase/Levels/Level11_ComprehensiveApiCoverage/Level11_ComprehensiveApiCoverageDemo.cs) |
+| [**Level 11**](https://github.com/ericksonlopezf/dotnet-dapper-extensions/blob/main/docs/showcase/level-11-comprehensive-api-coverage.md) | **Comprehensive API Coverage** | Living verification of all 12 `src/` packages across 34 resilience pipelines, 6 AOT dialect registrars, 4 streaming overloads, and 8 MultiMap modes | [Level11_ComprehensiveApiCoverageDemo.cs](https://github.com/ericksonlopezf/dotnet-dapper-extensions/blob/main/samples/EricksonLopez.DapperExtensions.Showcase/Levels/Level11_ComprehensiveApiCoverage/Level11_ComprehensiveApiCoverageDemo.cs) |
 
 ### 📖 Technical Reference & Architecture Guides
 
@@ -128,9 +130,10 @@ The living, executable showcase project is available at [`samples/EricksonLopez.
 - [**API Reference (Microsoft Learn Style)**](https://github.com/ericksonlopezf/dotnet-dapper-extensions/blob/main/docs/api-reference.md) — Detailed specifications of all public interfaces, extension methods, and configuration options.
 - [**Best Practices & Architectural Guidelines**](https://github.com/ericksonlopezf/dotnet-dapper-extensions/blob/main/docs/best-practices.md) — Mandatory design rules, ADR-016 / ADR-014 scoping mandates, and anti-patterns.
 - [**Cookbook (Production Recipes)**](https://github.com/ericksonlopezf/dotnet-dapper-extensions/blob/main/docs/cookbook.md) — 13 ready-to-use recipes for Outbox, Sagas, Bulk streaming, and Keyset pagination.
-- [**Performance & Tuning Guide**](https://github.com/ericksonlopezf/dotnet-dapper-extensions/blob/main/docs/performance-guide.md) — BenchmarkDotNet results, zero-allocation memory guidelines, and Native AOT benchmarks.
+- [**Performance & Tuning Guide**](https://github.com/ericksonlopezf/dotnet-dapper-extensions/blob/main/docs/performance.md) — BenchmarkDotNet results, zero-allocation memory guidelines, and Native AOT benchmarks.
 - [**Troubleshooting Guide**](https://github.com/ericksonlopezf/dotnet-dapper-extensions/blob/main/docs/troubleshooting.md) — Diagnosing SQLSTATE codes (25P02, 1205, SQLite locks) and Native AOT trimmer warnings.
 - [**Migration Guide**](https://github.com/ericksonlopezf/dotnet-dapper-extensions/blob/main/docs/migration-guide.md) — Migrating incrementally from vanilla Dapper and Entity Framework Core.
+- [**Migration Guide (v2 → v3)**](https://github.com/ericksonlopezf/dotnet-dapper-extensions/blob/main/docs/migration-v3.md) — Breaking changes and upgrade guide for v3.0.0.
 - [**Testing Architecture & Roadmap**](https://github.com/ericksonlopezf/dotnet-dapper-extensions/blob/main/docs/testing-roadmap.md) — Shared in-memory test doubles, FIRST principles, and mutation testing coverage.
 - [**CI/CD & Quality Engineering**](https://github.com/ericksonlopezf/dotnet-dapper-extensions/blob/main/docs/ci-cd-and-quality.md) — DevSecOps pipelines, Stryker.NET mutation testing matrix, and PR benchmark regression gates.
 - [**CI/CD Pipelines & Automation**](https://github.com/ericksonlopezf/dotnet-dapper-extensions/blob/main/docs/ci-cd-pipelines.md) — Continuous delivery workflow, verification gates, and Sigstore attestation.
@@ -164,17 +167,13 @@ The living, executable showcase project is available at [`samples/EricksonLopez.
 
 Install the required core abstractions, dependency injection support, and your specific database dialect provider via the .NET CLI:
 
-### 1. Core Package (Required)
+### 1. Core & Dependency Injection Packages (Required)
 ```bash
 dotnet add package EricksonLopez.DapperExtensions
-```
-
-### 2. Dependency Injection & Hosting (Recommended for ASP.NET Core)
-```bash
 dotnet add package EricksonLopez.DapperExtensions.DependencyInjection
 ```
 
-### 3. Database Dialect Provider (Install your target database)
+### 2. Database Dialect Providers (Install your target database)
 ```bash
 # PostgreSQL (UNNEST bulk, JSONB handler, Keyset pagination)
 dotnet add package EricksonLopez.DapperExtensions.PostgreSql
@@ -195,7 +194,7 @@ dotnet add package EricksonLopez.DapperExtensions.Oracle
 dotnet add package EricksonLopez.DapperExtensions.Sqlite
 ```
 
-### 4. Observability, Health Checks & Source Generators (Optional)
+### 3. Observability, Health Checks, Source Generators & Analyzers (Optional)
 ```bash
 # OpenTelemetry Tracing and Metrics
 dotnet add package EricksonLopez.DapperExtensions.OpenTelemetry
@@ -203,8 +202,11 @@ dotnet add package EricksonLopez.DapperExtensions.OpenTelemetry
 # ASP.NET Core Database Health Checks
 dotnet add package EricksonLopez.DapperExtensions.HealthChecks
 
-# Compile-time Roslyn Incremental Generator for Native AOT
+# Compile-time Roslyn Incremental Generator for Native AOT ([SqlEntity])
 dotnet add package EricksonLopez.DapperExtensions.SourceGenerators
+
+# Compile-time Roslyn Diagnostic Analyzer prohibiting dynamic Dapper queries (EL_DAP001)
+dotnet add package EricksonLopez.DapperExtensions.Analyzers
 ```
 
 ---
@@ -340,7 +342,7 @@ var page = await connection.QueryCursorPagedAsync<AuditEvent>(
     parameters: parameters,
     cursorSelector: e => e.Id.ToString());
 
-// Access metadata: page.Items, page.HasNextPage, page.EndCursor
+// Access metadata: page.Count, page[0], page.HasNextPage, page.EndCursor
 ```
 
 ---
@@ -353,26 +355,36 @@ Atomically persist a domain entity change and enqueue its outbox event in a sing
 
 ```csharp
 using System.Data;
+using System.Data.Common;
 using System.Text.Json;
 using Dapper;
 using EricksonLopez.DapperExtensions.Resilience;
 using EricksonLopez.DapperExtensions.UnitOfWork;
+using EricksonLopez.Resilience;
 
 public sealed class OrderCommandHandler
 {
-    private readonly IDbConnection _connection;
+    private readonly Func<CancellationToken, ValueTask<DbConnection>> _connectionFactory;
+    private readonly IResiliencePipeline _pipeline;
 
-    public OrderCommandHandler(IDbConnection connection) => _connection = connection;
+    // Inject a connection factory (e.g., NpgsqlDataSource.OpenConnectionAsync) and a singleton
+    // IResiliencePipeline (registered via AddDapperResiliencePipelines) so each retry attempt
+    // acquires a clean pooled connection and shares circuit-breaker state across requests.
+    public OrderCommandHandler(
+        Func<CancellationToken, ValueTask<DbConnection>> connectionFactory,
+        IResiliencePipeline? pipeline = null)
+    {
+        _connectionFactory = connectionFactory;
+        _pipeline = pipeline ?? SqlResilienceDefaults.ForPostgreSqlPipeline();
+    }
 
     public async Task HandlePlaceOrderAsync(Order order, CancellationToken cancellationToken)
     {
-        // Use IResiliencePipeline canonical API (ADR-017)
-        var pipeline = SqlResilienceDefaults.ForPostgreSqlPipeline();
-
-        // ADR-016: Wrap the complete Unit of Work inside the resilience pipeline
-        await pipeline.ExecuteAsync(async ct =>
+        // ADR-016: Wrap connection acquisition and the complete Unit of Work inside the resilience pipeline
+        await _pipeline.ExecuteAsync(async ct =>
         {
-            await using var uow = await _connection.BeginUnitOfWorkAsync(IsolationLevel.ReadCommitted, ct);
+            await using var connection = await _connectionFactory(ct);
+            await using var uow = await connection.BeginUnitOfWorkAsync(IsolationLevel.ReadCommitted, ct);
 
             // 1. Persist Domain Entity
             const string insertOrderSql = """
@@ -380,7 +392,7 @@ public sealed class OrderCommandHandler
                 VALUES (@Id, @CustomerId, @Total, @CreatedAt);
                 """;
 
-            await _connection.ExecuteAsync(new CommandDefinition(
+            await connection.ExecuteAsync(new CommandDefinition(
                 insertOrderSql,
                 new { order.Id, order.CustomerId, order.Total, CreatedAt = DateTime.UtcNow },
                 transaction: uow.Transaction,
@@ -400,7 +412,7 @@ public sealed class OrderCommandHandler
                 CreatedAt = DateTime.UtcNow
             };
 
-            await _connection.ExecuteAsync(new CommandDefinition(
+            await connection.ExecuteAsync(new CommandDefinition(
                 insertOutboxSql,
                 outboxMessage,
                 transaction: uow.Transaction,
@@ -480,7 +492,7 @@ using Dapper;
 using EricksonLopez.DapperExtensions.Resilience;
 using EricksonLopez.DapperExtensions.UnitOfWork;
 
-await using var uow = await connection.BeginUnitOfWorkAsync(cancellationToken);
+await using var uow = await connection.BeginUnitOfWorkAsync(cancellationToken: cancellationToken);
 
 // Step 1: Mandatory root transaction step
 await connection.ExecuteAsync(new CommandDefinition(
@@ -512,7 +524,10 @@ await uow.CommitAsync(cancellationToken);
 Decorate entity classes with `[SqlEntity]` to trigger compile-time mapping method generation (`ReadFromDataReader`, `GetMultiMapReaderFactory`), achieving 100% Native AOT compliance:
 
 ```csharp
+using System.Collections.Generic;
 using System.Data;
+using System.Threading;
+using System.Threading.Tasks;
 using EricksonLopez.DapperExtensions; // [SqlEntity] attribute is in the core package
 // Note: also install EricksonLopez.DapperExtensions.SourceGenerators (NuGet package)
 // to activate the Roslyn source generator that processes [SqlEntity] at compile time.
@@ -525,22 +540,24 @@ public sealed partial class CustomerEntity
     public DateOnly JoinDate { get; init; }
 }
 
-// In your repository:
-public async Task<List<CustomerEntity>> GetAllCustomersAsync(IDbConnection conn, CancellationToken ct)
+public sealed class CustomerRepository
 {
-    using var cmd = conn.CreateCommand();
-    cmd.CommandText = "SELECT id, name, join_date FROM customers;";
-    
-    using var reader = await ((System.Data.Common.DbCommand)cmd).ExecuteReaderAsync(ct);
-    
-    var results = new List<CustomerEntity>();
-    while (await reader.ReadAsync(ct))
+    public async Task<List<CustomerEntity>> GetAllCustomersAsync(IDbConnection conn, CancellationToken ct)
     {
-        // Generated compile-time mapper with ZERO reflection
-        // The source generator adds static ReadFromDataReader() to the CustomerEntity partial class
-        results.Add(CustomerEntity.ReadFromDataReader(reader));
+        using var cmd = conn.CreateCommand();
+        cmd.CommandText = "SELECT id AS Id, name AS Name, join_date AS JoinDate FROM customers;";
+
+        using var reader = await ((System.Data.Common.DbCommand)cmd).ExecuteReaderAsync(ct);
+
+        var results = new List<CustomerEntity>();
+        while (await reader.ReadAsync(ct))
+        {
+            // Generated compile-time mapper with ZERO reflection
+            // The source generator adds static ReadFromDataReader() to the CustomerEntity partial class
+            results.Add(CustomerEntity.ReadFromDataReader(reader));
+        }
+        return results;
     }
-    return results;
 }
 ```
 
@@ -548,12 +565,11 @@ public async Task<List<CustomerEntity>> GetAllCustomersAsync(IDbConnection conn,
 
 Execute the paginated dataset and total record count in a single database round-trip via multiple result grids:
 
-> **Note:** This example uses the `EricksonLopez.Pagination` package (`0.0.0-alpha.0` pre-release). API stability
-> is not guaranteed until a stable release. See [EricksonLopez.Pagination](https://github.com/ericksonlopezf/dotnet-pagination).
+> **Note:** This example uses `EricksonLopez.Pagination` (`3.0.0`). See [EricksonLopez.Pagination](https://github.com/ericksonlopezf/dotnet-pagination).
 
 ```csharp
 using EricksonLopez.DapperExtensions.PostgreSql.Pagination;
-using EricksonLopez.Pagination;             // pre-release alpha package
+using EricksonLopez.Pagination;
 using EricksonLopez.Pagination.Abstractions;
 
 public async Task<ICountedPagedList<ProductDto>> GetCatalogPageAsync(
@@ -639,6 +655,9 @@ builder.Services.AddHealthChecks()
         tags: ["ready", "db"]);
 ```
 
+> [!NOTE]
+> **ADR-060 Ecosystem Seniority Policy**: When integrating with PostgreSQL / Npgsql, prefer Npgsql's native OpenTelemetry (`Npgsql.OpenTelemetry`) and `AspNetCore.HealthChecks.NpgSql` (`NpgSqlHealthCheck`) adapters where native wire-level telemetry is required; `EricksonLopez.DapperExtensions.HealthChecks` and `EricksonLopez.DapperExtensions.OpenTelemetry` remain supported as cross-dialect abstractions across PostgreSQL, SQL Server, MySQL, MariaDB, Oracle, and SQLite.
+
 ### OpenTelemetry Distributed Tracing & Execution Metrics
 
 Capture automatic distributed traces and command execution latency metrics:
@@ -671,12 +690,12 @@ using System.Text.Json.Serialization;
 using Dapper;
 using EricksonLopez.DapperExtensions.PostgreSql.TypeHandlers;
 
+// Register JSONB type handler with compile-time metadata
+SqlMapper.AddTypeHandler(new JsonbTypeHandler<UserMetadata>(AppJsonContext.Default.UserMetadata));
+
 // Define System.Text.Json Source Generator Context
 [JsonSerializable(typeof(UserMetadata))]
 public partial class AppJsonContext : JsonSerializerContext { }
-
-// Register JSONB type handler with compile-time metadata
-SqlMapper.AddTypeHandler(new JsonbTypeHandler<UserMetadata>(AppJsonContext.Default.UserMetadata));
 ```
 
 ---
@@ -706,7 +725,7 @@ await foreach (var order in connection.StreamAsync<OrderDto>(
 Eliminate runtime reflection (`DynamicMethod` / IL Emit) and trimming warnings (`IL2026`, `IL3050`) by decorating entities with `[SqlEntity]`. The incremental generator automatically adds compile-time static `ReadFromDataReader(IDataReader)` and `GetMultiMapReaderFactory()` methods to partial classes:
 
 ```csharp
-using EricksonLopez.DapperExtensions.SourceGenerators;
+using EricksonLopez.DapperExtensions;
 
 [SqlEntity(TableName = "products")]
 public sealed partial class ProductEntity
@@ -720,7 +739,7 @@ public sealed partial class ProductEntity
 
 ### Minimal APIs & Ecosystem Coexistence
 
-Compose `EricksonLopez.DapperExtensions` seamlessly with `EricksonLopez.SqlBuilder`, `EricksonLopez.Pagination`, and ASP.NET Core Minimal APIs:
+Compose `EricksonLopez.DapperExtensions` with `EricksonLopez.SqlBuilder`, `EricksonLopez.Pagination`, and ASP.NET Core Minimal APIs:
 
 ```csharp
 app.MapGet("/api/v1/orders", async (
@@ -733,6 +752,7 @@ app.MapGet("/api/v1/orders", async (
 
     var orders = await db.QueryPagedAsync<OrderDto>(
         sql: "SELECT id, total, created_at FROM orders ORDER BY id",
+        countSql: "SELECT COUNT(*) FROM orders",
         pagination: pagination,
         cancellationToken: ct);
 
@@ -750,22 +770,22 @@ The **EricksonLopez.DapperExtensions** repository is maintained under strict Dev
 ```mermaid
 flowchart TD
     subgraph CI ["Continuous Integration (ci.yml)"]
-        Restore["dotnet restore"] --> Build["dotnet build -c Release<br/>(TreatWarningsAsErrors=true)"]
+        Restore["dotnet restore"] --> Build["dotnet build -c Release (TreatWarningsAsErrors=true)"]
         Build --> SonarBeg["SonarScanner Begin"]
-        SonarBeg --> Test["dotnet test<br/>(XPlat OpenCover & Cobertura)"]
+        SonarBeg --> Test["dotnet test (XPlat OpenCover & Cobertura)"]
         Test --> SonarEnd["SonarScanner End"]
         SonarEnd --> Codecov["Upload to Codecov"]
-        Test --> AOTSmoke["NativeAOT Smoke Test<br/>(PublishAot=true)"]
+        Test --> AOTSmoke["NativeAOT Smoke Test (PublishAot=true)"]
     end
 
     subgraph MutationTesting ["Mutation Quality Gate (mutation-testing.yml)"]
-        Cron["Weekly Schedule / Dispatch"] --> Stryker["Stryker.NET (11 Packages Matrix)"]
-        Stryker --> MutGate["Quality Gate Enforcement<br/>(Threshold: Break &ge; 95%)"]
+        Cron["Weekly Schedule / Dispatch"] --> Stryker["Stryker.NET (12 Packages Matrix)"]
+        Stryker --> MutGate["Quality Gate Enforcement (Break >= 95%)"]
     end
 
     subgraph CD ["Continuous Delivery (publish.yml)"]
         Tag["Release Tag v*.*.*"] --> VerifyGate["verify-mutation-gate.js"]
-        VerifyGate --> Pack["dotnet pack (11 Packages)"]
+        VerifyGate --> Pack["dotnet pack (12 Packages)"]
         Pack --> Sigstore["Sigstore OIDC Provenance Attestation"]
         Sigstore --> NuGetPush["NuGet Trusted Publishing (OIDC)"]
     end
@@ -775,7 +795,7 @@ flowchart TD
 
 - **100% Compiler Warnings as Errors**: Built with `TreatWarningsAsErrors=true` and `WarningLevel=5` across all target frameworks.
 - **Trimming Analyzer Compliance**: Configured with `EnableTrimAnalyzer=true` to guarantee zero `IL2026` / `IL3050` warnings.
-- **Stryker.NET Mutation Score $\ge 95\%$**: All 11 packages are validated against Stryker.NET mutation testing matrices.
+- **Stryker.NET Mutation Score $\ge 95\%$**: All 12 packages are validated against Stryker.NET mutation testing matrices.
 - **Native AOT Smoke Testing**: `tests/EricksonLopez.DapperExtensions.AotSmokeTest` is compiled with `PublishAot=true` and executed in Linux CI environments.
 - **Deterministic Assembly Signing**: Every published assembly is strong-named (`EricksonLopez.snk`) with a canonical public key.
 - **Supply Chain Security**: Sigstore build provenance attestation via `actions/attest-build-provenance` and passwordless OIDC publishing via `NuGet/login@v1`.
@@ -830,43 +850,45 @@ public sealed class UnitOfWorkLifecycleTests : IAsyncLifetime
 
 ## ⚡ Performance Benchmarks
 
-> **Environment:** .NET 10.0.10, X64 RyuJIT AVX-512, Linux Containerized PostgreSQL 16, BenchmarkDotNet v0.15.8
->
-> **Note:** Benchmark results measured on .NET 10.0.10. Results may vary on .NET 8 or .NET 9.
+> **Environment & Verified Run:** BenchmarkDotNet v0.15.8 on `.NET 10.0.14` (`10.0.1426.52326`, SDK `10.0.403`, `X64 RyuJIT x86-64-v4`, AMD Ryzen 7 9800X3D 4.70GHz, Windows 11 `10.0.26300.10251`, live PostgreSQL 16; **`21 / 21` measured entries, `0` `na_error`** in [`BenchmarkDotNet.Artifacts/results/`](https://github.com/ericksonlopezf/dotnet-dapper-extensions/tree/main/BenchmarkDotNet.Artifacts/results) — see [CI regression thresholds `baseline.json`](https://github.com/ericksonlopezf/dotnet-dapper-extensions/blob/main/benchmarks/results/baseline.json)).
 
 ### Bulk Insertion: PostgreSQL `UNNEST` vs Row-by-Row
 
-| Method | Entity Count | Mean Execution Time | Allocated Memory | Throughput Gain | Memory Reduction |
-|---|:---:|:---:|:---:|:---:|:---:|
-| Row-by-Row `INSERT` | 100 | 14.82 ms | 312 KB | Baseline (1.0x) | Baseline |
-| **`UNNEST` BulkInsertAsync** | 100 | **1.15 ms** | **28 KB** | **12.8x faster** | **91.0% less** |
-| Row-by-Row `INSERT` | 1,000 | 152.40 ms | 3.10 MB | Baseline (1.0x) | Baseline |
-| **`UNNEST` BulkInsertAsync** | 1,000 | **5.84 ms** | **142 KB** | **26.1x faster** | **95.4% less** |
-| Row-by-Row `INSERT` | 10,000 | 1,620.10 ms | 31.80 MB | Baseline (1.0x) | Baseline |
-| **`UNNEST` BulkInsertAsync** | 10,000 | **48.90 ms** | **1.20 MB** | **33.1x faster** | **96.2% less** |
+| Method | Entity Count | Mean Execution Time | Allocated Memory | Throughput Gain (vs Auto-Commit / Single Tx) | Memory Reduction |
+|---|:---:|---:|---:|:---:|:---:|
+| Row-by-Row `INSERT` (auto-commit) | 100 | 214.617 ms | 205.18 KB | Baseline (1.0x) | Baseline |
+| Row-by-Row `INSERT` (single transaction) | 100 | 53.870 ms | 219.5 KB | 4.0x | — |
+| **`UNNEST` BulkInsertAsync** | 100 | **2.485 ms** | **13.76 KB** | **86.4x / 21.7x faster** | **93.3% / 93.7% less** |
+| Row-by-Row `INSERT` (auto-commit) | 1,000 | 2,139.216 ms | 1,859.56 KB | Baseline (1.0x) | Baseline |
+| Row-by-Row `INSERT` (single transaction) | 1,000 | 485.657 ms | 1,860.25 KB | 4.4x | — |
+| **`UNNEST` BulkInsertAsync** | 1,000 | **49.573 ms** | **98.13 KB** | **43.2x / 9.8x faster** | **94.7% less** |
+| Row-by-Row `INSERT` (auto-commit) | 10,000 | 21,630.715 ms | 18,594.24 KB | Baseline (1.0x) | Baseline |
+| Row-by-Row `INSERT` (single transaction) | 10,000 | 4,867.991 ms | 18,594.8 KB | 4.4x | — |
+| **`UNNEST` BulkInsertAsync** | 10,000 | **73.084 ms** | **943.9 KB** | **296.0x / 66.6x faster** | **94.9% less** |
 
-### Keyset (Cursor) vs Offset Pagination Latency ($O(\log N)$ vs $O(N)$)
+### Keyset (Cursor) vs Offset Pagination
 
-| Pagination Strategy | Target Page / Offset | Mean Latency | Execution Plan Complexity |
-|---|:---:|:---:|:---:|
-| `QueryPagedAsync` (`OFFSET 0`) | Page 1 (Offset 0) | 0.82 ms | Index Scan |
-| `QueryPagedAsync` (`OFFSET 10,000`) | Page 500 (Offset 10,000) | 18.40 ms | Full Table Scan + Discard ($O(N)$) |
-| `QueryPagedAsync` (`OFFSET 100,000`) | Page 5,000 (Offset 100,000) | 165.20 ms | High I/O Buffer Spill ($O(N)$) |
-| **`QueryCursorPagedAsync` (Keyset)** | **Any Page Depth (Cursor Seek)** | **0.85 ms** | **Direct B-Tree Index Seek ($O(\log N)$)** |
+| Pagination Strategy | Target Page / Scope | Mean Latency | Allocated Memory | Execution Plan Complexity |
+|---|---|---:|---:|:---:|
+| `QueryPagedAsync - 100 rows` | 100 rows (Offset) | 1.23 ms (`1,232.8 μs`) | 14.11 KB | Index / Offset Scan |
+| `QueryPagedAsync - 1000 rows` | 1,000 rows (Offset) | 1.41 ms (`1,407.5 μs`) | 112.8 KB | Offset Scan |
+| `QueryPagedAsync - Deep Offset (page 90)` | Deep Offset (page 90) | 1.48 ms (`1,479.8 μs`) | 14.1 KB | Scan + Discard ($O(N)$) |
+| `QueryPagedMultipleAsync - 100 rows (1 round-trip)` | 100 rows (1 round-trip) | 0.78 ms (`778.3 μs`) | 13.68 KB | Multi-Grid Single Trip |
+| **`QueryCursorPagedAsync - Deep Keyset (After 8900)`** | **Deep Keyset (`After 8900`)** | **0.55 ms (`554.6 μs`)** | **14.73 KB** | **Direct B-Tree Index Seek ($O(\log N)$)** |
 
-> Benchmark results are representative for the specified environment. Actual values depend on hardware, network latency, and DB server configuration.
+> **Dataset Coverage Note (`21` total rows = `21` measured + `0` `na_error`):** All `21` benchmark rows across `BulkInsertBenchmarks` (`9`), `PagedQueryBenchmarks` (`5`), `TransactionBenchmarks` (`3`), and `JsonbBenchmarks` (`4`) are empirically measured on `.NET 10.0.14` against a live PostgreSQL 16 instance with zero `NA` failures. Actual numbers vary by hardware, network latency, and database server load.
 
-### Type Handlers & Infrastructure Micro-Benchmarks
-
-> Baseline measurements from regression gate suite (`benchmarks/results/baseline.json`).
+### Type Handlers & Transaction Micro-Benchmarks
 
 | Benchmark Method | Mean Latency | Allocated Memory | Optimization & Target |
 |---|---:|---:|---|
-| `ExecuteInTransactionAsync_Performance` | 15.00 µs | 256 B | Scope allocation and disposal lifecycle |
-| `JsonbTypeHandler_Serialize_Performance` | 420.0 ns | 128 B | Reflection-free STJ source generator serialization |
-| `JsonbTypeHandler_Deserialize_Performance` | 380.0 ns | 192 B | Reflection-free STJ source generator deserialization |
-| `QueryPagedAsync_100Rows` | 2.50 ms | 64 KB | Standard offset pagination execution |
-| `QueryPagedAsync_1000Rows` | 18.00 ms | 512 KB | Standard offset pagination execution |
+| `WithUnitOfWorkAsync_Performance` | **3.70 ms** (`3.699 ms`) | 3.56 KB | End-to-end Unit of Work commit lifecycle |
+| `RawNpgsqlTransaction_Performance` | 3.82 ms (`3.822 ms`) | 2.65 KB | Raw Npgsql transaction baseline |
+| `ExecuteInTransactionAsync_Performance` | 4.15 ms (`4.150 ms`) | 3.16 KB | Explicit transaction execution scope |
+| `JsonbTypeHandler_AotSerialize_Performance` | **74.17 ns** | 112 B | Reflection-free STJ source generator serialization |
+| `JsonbTypeHandler_AotDeserialize_Performance` | **106.27 ns** | 64 B | Reflection-free STJ source generator deserialization |
+| `JsonbTypeHandler_Serialize_Performance` | 89.98 ns | 112 B | Standard `JsonSerializer` serialization |
+| `JsonbTypeHandler_Deserialize_Performance` | 123.92 ns | 64 B | Standard `JsonSerializer` deserialization |
 
 ---
 
@@ -874,21 +896,22 @@ public sealed class UnitOfWorkLifecycleTests : IAsyncLifetime
 
 ### Target Framework & Native AOT Support
 
-| Package | .NET 8.0 LTS | .NET 9.0 STS | .NET 10.0 | Native AOT | Trimmable | Notes |
-|---|:---:|:---:|:---:|:---:|:---:|---|
-| `EricksonLopez.DapperExtensions` | ✅ Supported | ✅ Supported | ✅ Supported | ✅ Compatible\* | ✅ Trimmable | Core abstractions & UnitOfWork |
-| `EricksonLopez.DapperExtensions.DependencyInjection` | ✅ Supported | ✅ Supported | ✅ Supported | ✅ Compatible\* | ✅ Trimmable | `IServiceCollection` extensions |
-| `EricksonLopez.DapperExtensions.HealthChecks` | ✅ Supported | ✅ Supported | ✅ Supported | ✅ Compatible | ✅ Trimmable | ASP.NET Core `IHealthCheck` |
-| `EricksonLopez.DapperExtensions.OpenTelemetry` | ✅ Supported | ✅ Supported | ✅ Supported | ✅ Compatible | ✅ Trimmable | `ActivitySource` & `Meter` |
-| `EricksonLopez.DapperExtensions.SourceGenerators` | ✅ Supported | ✅ Supported | ✅ Supported | ✅ Native | ✅ Native | Roslyn analyzer (`netstandard2.0`) |
-| `EricksonLopez.DapperExtensions.PostgreSql` | ✅ Supported | ✅ Supported | ✅ Supported | ✅ Compatible\* | ✅ Trimmable | Npgsql 8.x (8.0.6) |
-| `EricksonLopez.DapperExtensions.SqlServer` | ✅ Supported | ✅ Supported | ✅ Supported | ✅ Compatible\* | ✅ Trimmable | Microsoft.Data.SqlClient 5.x (5.2.2) |
-| `EricksonLopez.DapperExtensions.MySql` | ✅ Supported | ✅ Supported | ✅ Supported | ✅ Compatible\* | ✅ Trimmable | MySqlConnector 2.x (2.4.0) |
-| `EricksonLopez.DapperExtensions.MariaDb` | ✅ Supported | ✅ Supported | ✅ Supported | ✅ Compatible\* | ✅ Trimmable | MySqlConnector 2.x (2.4.0) |
-| `EricksonLopez.DapperExtensions.Oracle` | ✅ Supported | ✅ Supported | ✅ Supported | ✅ Compatible\* | ✅ Trimmable | Oracle.ManagedDataAccess 23.x (23.7.0) |
-| `EricksonLopez.DapperExtensions.Sqlite` | ✅ Supported | ✅ Supported | ✅ Supported | ✅ Compatible\* | ✅ Trimmable | Microsoft.Data.Sqlite 9.x (9.0.2) |
+| Package | Target Framework | Native AOT | Trimmable | Notes |
+|---|:---:|:---:|:---:|---|
+| `EricksonLopez.DapperExtensions` | `net10.0` | ⚠️ Partial\* (`EX-AOT-PARTIAL`) | ✅ Trimmable | `[SqlEntity]` + `FromCompiled`/`QueryCompiled*` are AOT-safe; unannotated Dapper reflection fallbacks remain partial |
+| `EricksonLopez.DapperExtensions.DependencyInjection` | `net10.0` | ✅ Full | ✅ Trimmable | `IServiceCollection` extensions |
+| `EricksonLopez.DapperExtensions.HealthChecks` | `net10.0` | ✅ Full | ✅ Trimmable | ASP.NET Core `IHealthCheck` |
+| `EricksonLopez.DapperExtensions.OpenTelemetry` | `net10.0` | ✅ Full | ✅ Trimmable | `ActivitySource` & `Meter` |
+| `EricksonLopez.DapperExtensions.SourceGenerators` | `netstandard2.0` | ✅ Build Tool | ✅ Build Tool | Roslyn generator (`netstandard2.0`) |
+| `EricksonLopez.DapperExtensions.Analyzers` | `netstandard2.0` | ✅ Build Tool | ✅ Build Tool | Roslyn analyzer `EL_DAP001` (`netstandard2.0`) |
+| `EricksonLopez.DapperExtensions.PostgreSql` | `net10.0` | ✅ Full | ✅ Trimmable | Npgsql 10.x (10.0.3), `UNNEST` bulk |
+| `EricksonLopez.DapperExtensions.SqlServer` | `net10.0` | ⚠️ Partial\* (`EX-AOT-PARTIAL`) | ✅ Trimmable | Microsoft.Data.SqlClient 7.x (7.1.0); upstream `SqlClient` / Dapper fallbacks |
+| `EricksonLopez.DapperExtensions.MySql` | `net10.0` | ✅ Full | ✅ Trimmable | MySqlConnector 2.x (2.6.2) |
+| `EricksonLopez.DapperExtensions.MariaDb` | `net10.0` | ✅ Full | ✅ Trimmable | MySqlConnector 2.x (2.6.2) |
+| `EricksonLopez.DapperExtensions.Oracle` | `net10.0` | ⚠️ Partial\* (`EX-AOT-PARTIAL`) | ✅ Trimmable | Oracle.ManagedDataAccess.Core 23.x (23.26.301); upstream driver reflection |
+| `EricksonLopez.DapperExtensions.Sqlite` | `net10.0` | ✅ Full | ✅ Trimmable | Microsoft.Data.Sqlite 10.x (10.0.12) |
 
-\* *Full Native AOT safety requires decorating entities with `[SqlEntity]` and referencing `EricksonLopez.DapperExtensions.SourceGenerators`. Without source-generated `IDataReaderMapper<T>` mappers, Dapper's internal reflection fallback is invoked.*
+\* *`EX-AOT-PARTIAL`: These assemblies enable `<IsAotCompatible>true</IsAotCompatible>` and `<EnableTrimAnalyzer>true</EnableTrimAnalyzer>`, and their `[SqlEntity]` source-generated `IDataReaderMapper<T>` / `FromCompiled` / `QueryCompiled*` paths are verified in `AotSmokeTest`. However, unannotated Dapper reflection fallbacks (`QueryAsync<T>`, `StreamAsync<T>` without `rowParser`) and upstream `Microsoft.Data.SqlClient` / `Oracle.ManagedDataAccess.Core` drivers contain reflection paths (`ILLink.Descriptors.xml` / `rd.xml` preserved).*
 
 ### Dialect Capability Matrix
 
@@ -904,41 +927,41 @@ public sealed class UnitOfWorkLifecycleTests : IAsyncLifetime
 
 ---
 
-> 🛡️ **Target Framework & Lifecycle Policy**: First-class multi-targeting across `.NET 10` (Modern LTS), `.NET 9` (STS), and `.NET 8` (Enterprise LTS) — along with `.NET Standard 2.0` for Roslyn analyzers and source generators — is actively maintained. Full backward compatibility is guaranteed until Microsoft officially reaches End-of-Life (EOL) for .NET 8 and .NET 9 in November 2026, at which milestone the ecosystem will transition to .NET 10 and .NET 11.
+> **Target Framework & Lifecycle Policy**: Pure `.NET 10` (`net10.0` Modern LTS) runtime floor with zero legacy polyfills and 100% Native AOT & trimming compliance — alongside `.NET Standard 2.0` (`netstandard2.0`) exclusively for Roslyn analyzers and incremental source generators.
 
 ## 🏛️ Architecture & Design Principles
 
 ```mermaid
-graph TD
-    App["Application / Web API / Worker Service"] --> DI["Dependency Injection Layer<br/>EricksonLopez.DapperExtensions.DependencyInjection"]
-    DI --> Core["Core Library Layer<br/>EricksonLopez.DapperExtensions"]
+flowchart TD
+    App["Application / Web API / Worker Service"] --> DI["Dependency Injection Layer (EricksonLopez.DapperExtensions.DependencyInjection)"]
+    DI --> Core["Core Library Layer (EricksonLopez.DapperExtensions)"]
     
     subgraph CoreComponents ["Core Abstractions & Runtime"]
-        UoW["Unit of Work & Savepoints<br/>IUnitOfWork / ISavepoint"]
-        Resilience["Polly v8 Resilience Pipelines<br/>SqlResilienceDefaults / Extensions"]
-        TypeHandlers["Type Handler Subsystem<br/>DateOnly / TimeOnly / Enums"]
-        MultiMap["Native AOT Multi-Map<br/>MultiMapBuilder / [SqlEntity]"]
+        UoW["Unit of Work & Savepoints (IUnitOfWork / ISavepoint)"]
+        Resilience["Polly v8 Resilience Pipelines (SqlResilienceDefaults / Extensions)"]
+        TypeHandlers["Type Handler Subsystem (DateOnly / TimeOnly / Enums)"]
+        MultiMap["Native AOT Multi-Map (MultiMapBuilder / [SqlEntity])"]
     end
     
     Core --> CoreComponents
     
     subgraph Dialects ["Dialect-Native Infrastructure Providers"]
-        PG["PostgreSql Provider<br/>UNNEST Bulk / JSONB / Keyset"]
-        MSSQL["SqlServer Provider<br/>SqlBulkCopy / JSON / Keyset"]
-        MySQL["MySql & MariaDb Providers<br/>Multi-Row VALUES / Keyset"]
-        Oracle["Oracle Provider<br/>INSERT ALL / Keyset"]
-        Sqlite["Sqlite Provider<br/>Bounded Batch / Keyset"]
+        PG["PostgreSql Provider (UNNEST Bulk / JSONB / Keyset)"]
+        MSSQL["SqlServer Provider (SqlBulkCopy / JSON / Keyset)"]
+        MySQL["MySql & MariaDb Providers (Multi-Row VALUES / Keyset)"]
+        Oracle["Oracle Provider (INSERT ALL / Keyset)"]
+        Sqlite["Sqlite Provider (Bounded Batch / Keyset)"]
     end
     
     CoreComponents --> Dialects
     
     subgraph ObservabilityHealth ["Enterprise Cross-Cutting"]
-        OTel["OpenTelemetry Instrumentation<br/>ActivitySource & Metrics Meter"]
-        HC["HealthChecks Subsystem<br/>Dialect Probes & Latency Metrics"]
+        OTel["OpenTelemetry Instrumentation (ActivitySource & Metrics Meter)"]
+        HC["HealthChecks Subsystem (Dialect Probes & Latency Metrics)"]
     end
     
     CoreComponents --> ObservabilityHealth
-    Dialects --> DB[("Relational Databases<br/>PostgreSQL / SQL Server / MySQL / MariaDB / Oracle / SQLite")]
+    Dialects --> DB[("Relational Databases (PostgreSQL / SQL Server / MySQL / MariaDB / Oracle / SQLite)")]
 ```
 
 ### Transactional Execution Lifecycle
@@ -953,68 +976,66 @@ sequenceDiagram
     participant Interceptor as OpenTelemetry
     participant DB as Database Engine
 
-    Caller->>DI: Resolve IDbConnection / Detectors
-    Caller->>Res: ExecuteAsync(action, ct) (ADR-016)
+    Caller->>DI: "Resolve IDbConnection / Detectors"
+    Caller->>Res: "ExecuteAsync(action, ct) (ADR-016)"
     activate Res
-    Res->>UoW: connection.BeginUnitOfWorkAsync(ct)
+    Res->>UoW: "connection.BeginUnitOfWorkAsync(ct)"
     activate UoW
     
-    UoW->>DB: Open Connection & BEGIN Transaction
-    UoW->>Interceptor: Start Activity ("dapper.unit_of_work")
+    UoW->>DB: "Open Connection & BEGIN Transaction"
     
     loop Domain Operations
-        Caller->>UoW: ExecuteAsync / QueryAsync / BulkInsertAsync
-        UoW->>DB: SQL Command with Transaction & CancellationToken
-        DB-->>UoW: Result Set / Rows Affected
+        Caller->>Interceptor: "ExecuteWithTelemetryAsync / QueryWithTelemetryAsync (optional)"
+        Interceptor->>DB: "SQL Command with Transaction & CancellationToken"
+        DB-->>Caller: "Result Set / Rows Affected"
     end
 
     alt Transient Error in Sub-Operation (ADR-014)
-        Caller->>UoW: CreateSavepointAsync("SP_OP")
-        UoW->>DB: SAVEPOINT SP_OP
-        UoW-->>Caller: ISavepoint savepoint
-        Caller->>DB: Attempt Transient-Prone SQL
-        DB-->>Caller: Transient Failure (e.g. Deadlock / Lock Timeout)
-        Caller->>savepoint: RollbackAsync()
-        savepoint->>DB: ROLLBACK TO SAVEPOINT SP_OP
-        Caller->>DB: Retry Operation inside Savepoint
+        Caller->>UoW: "CreateSavepointAsync(SP_OP)"
+        UoW->>DB: "SAVEPOINT SP_OP"
+        UoW-->>Caller: "ISavepoint savepoint"
+        Caller->>DB: "Attempt Transient-Prone SQL"
+        DB-->>Caller: "Transient Failure (Deadlock / Lock Timeout)"
+        Caller->>savepoint: "RollbackAsync()"
+        savepoint->>DB: "ROLLBACK TO SAVEPOINT SP_OP"
+        Caller->>DB: "Retry Operation inside Savepoint"
     end
 
-    Caller->>UoW: CommitAsync(ct)
-    UoW->>DB: COMMIT Transaction
-    UoW->>Interceptor: Record Duration & Success Metric
+    Caller->>UoW: "CommitAsync(ct)"
+    UoW->>DB: "COMMIT Transaction"
     deactivate UoW
     deactivate Res
-    UoW->>DB: Dispose Transaction & Close Connection
+    UoW->>DB: "Dispose Transaction & Close Owned Connection"
 ```
 
 ### Unit of Work & Savepoint State Lifecycle
 
 ```mermaid
-stateDiagram-v8
-    [*] --> Active : connection.BeginUnitOfWorkAsync()
+stateDiagram-v2
+    [*] --> Active : "connection.BeginUnitOfWorkAsync()"
 
     state Active {
         [*] --> ExecutingOperations : Open Connection & Transaction
         ExecutingOperations --> ExecutingOperations : ExecuteAsync / QueryAsync / BulkInsertAsync
-        ExecutingOperations --> InSavepoint : CreateSavepointAsync("SP_NAME")
+        ExecutingOperations --> InSavepoint : "CreateSavepointAsync(savepointName)"
 
         state InSavepoint {
             [*] --> SubOperation : Execute SQL in Savepoint Scope
-            SubOperation --> SavepointReleased : Savepoint.ReleaseAsync()
-            SubOperation --> SavepointRolledBack : Savepoint.RollbackAsync()<br/>(Transient Exception)
-            SavepointRolledBack --> SubOperation : Retry within Savepoint (ADR-014)
+            SubOperation --> SavepointReleased : "Savepoint.ReleaseAsync()"
+            SubOperation --> SavepointRolledBack : "Savepoint.RollbackAsync() (Transient Exception)"
+            SavepointRolledBack --> SubOperation : "Retry within Savepoint (ADR-014)"
         }
 
         SavepointReleased --> ExecutingOperations
     }
 
-    Active --> Committing : uow.CommitAsync(ct)
+    Active --> Committing : "uow.CommitAsync(ct)"
     Committing --> Committed : Database COMMIT OK
-    Committed --> Disposed : await uow.DisposeAsync()
+    Committed --> Disposed : "await uow.DisposeAsync()"
 
-    Active --> RollingBack : uow.RollbackAsync() / Exception / Dispose Without Commit
+    Active --> RollingBack : "uow.RollbackAsync() / Exception / Dispose Without Commit"
     RollingBack --> RolledBack : Deterministic ROLLBACK
-    RolledBack --> Disposed : await uow.DisposeAsync()
+    RolledBack --> Disposed : "await uow.DisposeAsync()"
 
     Disposed --> [*]
 ```
@@ -1026,6 +1047,11 @@ stateDiagram-v8
 3. **Savepoint-Aware Retry ([ADR-014](https://github.com/ericksonlopezf/dotnet-dapper-extensions/blob/main/docs/adr/adr-014-savepoint-aware-resilience-retry.md))**: Partial transient failures within active transactions use named `ISavepoint` blocks to prevent database transaction poisoning.
 4. **Zero-Reflection in Native AOT ([ADR-006](https://github.com/ericksonlopezf/dotnet-dapper-extensions/blob/main/docs/adr/adr-006-native-aot-and-trimming-compliance-enforcement.md), [ADR-013](https://github.com/ericksonlopezf/dotnet-dapper-extensions/blob/main/docs/adr/adr-013-source-generator-for-aot-datareader-mapper.md))**: High-throughput entity hydration is generated at compile time via Roslyn Incremental Generators (`[SqlEntity]`).
 5. **No Full ORM / Change Tracker Invariant ([REJECT-011](https://github.com/ericksonlopezf/dotnet-dapper-extensions/blob/main/docs/adr/reject-011-custom-expression-tree-interpreters-in-dapper.md))**: Strictly avoids in-memory change tracking, dynamic expression tree visitors, or abstraction layers over raw SQL.
+
+### Architectural Boundaries & Non-Goals
+
+- **What `EricksonLopez.DapperExtensions` Guarantees**: Managed raw-SQL infrastructure—async `IUnitOfWork` & `ISavepoint` lifecycles, Polly v8 transient fault resilience, dialect-native bulk ingestion (`UNNEST`, `SqlBulkCopy`, multi-row batching), keyset/counted pagination, `MultiMapBuilder<T>`, `[SqlEntity]` source-generated AOT mappers, and OpenTelemetry/health check probes.
+- **Explicit Non-Goals (Delegated Elsewhere)**: Fluent AST SQL query building and LINQ-to-SQL expression transpilation (delegated to `EricksonLopez.SqlBuilder` per [ADR-018](https://github.com/ericksonlopezf/dotnet-dapper-extensions/blob/main/docs/adr/adr-018-architectural-boundary-and-coexistence-with-sql-builder.md)), full ORM change tracking ([REJECT-011](https://github.com/ericksonlopezf/dotnet-dapper-extensions/blob/main/docs/adr/reject-011-custom-expression-tree-interpreters-in-dapper.md)), and transactional outbox persistence/relay (delegated to `EricksonLopez.Outbox`).
 
 ---
 
@@ -1102,7 +1128,7 @@ We welcome community contributions, bug reports, and performance optimizations.
 ### Local Development Setup
 
 1. **Prerequisites:**
-   - [.NET SDK 10.0](https://dotnet.microsoft.com/download) (or .NET 8.0 / 9.0)
+   - [.NET SDK 10.0](https://dotnet.microsoft.com/download/dotnet/10.0)
    - Docker / Podman (for running Testcontainers integration tests)
 
 2. **Clone & Build:**
@@ -1115,11 +1141,11 @@ dotnet build --configuration Release
 
 3. **Run Unit & Integration Tests:**
 ```bash
-# Run unit tests
-dotnet test --filter "Category!=Integration"
+# Run fast deterministic unit tests (default .runsettings filter)
+dotnet test --configuration Release
 
-# Run full test suite including Testcontainers integration tests
-dotnet test
+# Run containerized Testcontainers integration suites (requires Docker Engine)
+dotnet test --configuration Release -- RunConfiguration.TestCaseFilter="Category=Integration"
 ```
 
 4. **Run Benchmark Suite:**
@@ -1139,6 +1165,4 @@ For full contributing guidelines, coding conventions, and architectural rules, s
 
 ## 📄 License
 
-Distributed under the [MIT License](https://github.com/ericksonlopezf/dotnet-dapper-extensions/blob/main/LICENSE).
-
-Copyright © 2026 [Erickson López](https://github.com/ericksonlopezf).
+Distributed under the [MIT License](https://github.com/ericksonlopezf/dotnet-dapper-extensions/blob/main/LICENSE). Copyright © 2026 Erickson Lopez.

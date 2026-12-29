@@ -28,7 +28,7 @@ public sealed class BulkExtensionsTests
     }
 
     [Fact]
-    public async Task BulkInsertAsync_ShouldExecuteCommandAndReturnAffectedRows()
+    public async Task BulkInsertAsync_ValidParameters_ExecutesCommandAndReturnsAffectedRows()
     {
         var connection = Substitute.For<DbConnection>();
         var command = Substitute.For<DbCommand>();
@@ -68,7 +68,7 @@ public sealed class BulkExtensionsTests
     }
 
     [Fact]
-    public async Task BulkUpsertAsync_ShouldCallInsertInternally()
+    public async Task BulkUpsertAsync_ValidParameters_CallsInsertInternally()
     {
         var connection = Substitute.For<DbConnection>();
         var command = Substitute.For<DbCommand>();
@@ -152,7 +152,7 @@ public sealed class BulkExtensionsTests
     }
 
     [Fact]
-    public async Task BulkDeleteAsync_ShouldCallInsertInternallyAndReturnAffectedRows()
+    public async Task BulkDeleteAsync_ValidParameters_ExecutesAndReturnsAffectedRows()
     {
         var connection = Substitute.For<DbConnection>();
         var command = Substitute.For<DbCommand>();
@@ -171,7 +171,7 @@ public sealed class BulkExtensionsTests
     }
 
     [Fact]
-    public async Task BulkUpdateAsync_ShouldCallInsertInternallyAndReturnAffectedRows()
+    public async Task BulkUpdateAsync_ValidParameters_ExecutesAndReturnsAffectedRows()
     {
         var connection = Substitute.For<DbConnection>();
         var command = Substitute.For<DbCommand>();
@@ -204,6 +204,46 @@ public sealed class BulkExtensionsTests
             cancellationToken: cts.Token);
 
         await act.Should().ThrowAsync<OperationCanceledException>();
+    }
+
+    [Fact]
+    public async Task BulkInsertAsync_WhenParameterContainsZeroLengthArray_ShortCircuitsAndReturnsZero()
+    {
+        var connection = Substitute.For<DbConnection>();
+        var npgsqlParams = new[]
+        {
+            new NpgsqlParameter("ids", NpgsqlDbType.Array | NpgsqlDbType.Integer) { Value = Array.Empty<int>() }
+        };
+
+        var result = await connection.BulkInsertAsync("INSERT INTO items SELECT * FROM UNNEST(@ids)", npgsqlParams);
+
+        result.Should().Be(0);
+        connection.DidNotReceive().CreateCommand();
+        await connection.DidNotReceive().OpenAsync(Arg.Any<CancellationToken>());
+    }
+
+    [Fact]
+    public async Task BulkInsertAsync_ClearsCommandParametersInFinally_AllowingParameterReuseAcrossRetries()
+    {
+        var connection = Substitute.For<DbConnection>();
+        var command = Substitute.For<DbCommand>();
+        var parameters = Substitute.For<DbParameterCollection>();
+
+        connection.State.Returns(ConnectionState.Open);
+        connection.CreateCommand().Returns(command);
+        command.Parameters.Returns(parameters);
+        command.ExecuteNonQueryAsync(Arg.Any<CancellationToken>()).Returns(2);
+
+        var npgsqlParams = new[]
+        {
+            new NpgsqlParameter("ids", NpgsqlDbType.Array | NpgsqlDbType.Integer) { Value = new[] { 1, 2 } }
+        };
+
+        await connection.BulkInsertAsync("INSERT INTO items SELECT * FROM UNNEST(@ids)", npgsqlParams);
+        await connection.BulkInsertAsync("INSERT INTO items SELECT * FROM UNNEST(@ids)", npgsqlParams);
+
+        parameters.Received(2).AddRange(npgsqlParams);
+        parameters.Received(2).Clear();
     }
 }
 

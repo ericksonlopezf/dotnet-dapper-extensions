@@ -1,0 +1,41 @@
+<!-- Copyright © Erickson Lopez. MIT License. -->
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <PropertyGroup>
+    <TargetFrameworks></TargetFrameworks>
+    <TargetFramework>netstandard2.0</TargetFramework>
+    <AssemblyName>EricksonLopez.DapperExtensions.Analyzers</AssemblyName>
+    <RootNamespace>EricksonLopez.DapperExtensions.Analyzers</RootNamespace>
+    <PackageId>EricksonLopez.DapperExtensions.Analyzers</PackageId>
+    <Description>Roslyn compile-time analyzers for EricksonLopez.DapperExtensions enforcing Native AOT safety and banning untyped dynamic Dapper queries (EL_DAP001).</Description>
+    <PackageTags>$(CommonPackageTags);roslyn;analyzers;dapper;code-analysis;type-safety</PackageTags>
+    <IsRoslynComponent>true</IsRoslynComponent>
+    <EnforceExtendedAnalyzerRules>true</EnforceExtendedAnalyzerRules>
+    <IsPackable>true</IsPackable>
+    <IsTrimmable>false</IsTrimmable>
+    <DebugType>portable</DebugType>
+    <DebugSymbols>true</DebugSymbols>
+    <EnableTrimAnalyzer>false</EnableTrimAnalyzer>
+    <EnablePackageValidation>false</EnablePackageValidation>
+    <IncludeBuildOutput>false</IncludeBuildOutput>
+    <IncludeSymbols>false</IncludeSymbols>
+    <DevelopmentDependency>true</DevelopmentDependency>
+    <SuppressDependenciesWhenPacking>true</SuppressDependenciesWhenPacking>
+    <NoWarn>$(NoWarn);NU5128</NoWarn>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <AdditionalFiles Include="AnalyzerReleases.Shipped.md" />
+    <AdditionalFiles Include="AnalyzerReleases.Unshipped.md" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.CodeAnalysis.CSharp" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.CodeAnalysis.Analyzers" PrivateAssets="all" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="$(OutputPath)\$(AssemblyName).dll" Pack="true" PackagePath="analyzers/dotnet/cs" Visible="false" />
+  </ItemGroup>
+
+</Project>

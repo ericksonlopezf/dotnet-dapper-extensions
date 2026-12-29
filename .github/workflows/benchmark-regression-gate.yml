@@ -21,6 +21,13 @@ on:
         default: "5"
         type: string
 
+concurrency:
+  group: benchmark-regression-gate-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
 env:
   DOTNET_NOLOGO: true
   DOTNET_SKIP_FIRST_TIME_EXPERIENCE: true
@@ -32,17 +39,30 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 45
 
+    services:
+      postgres:
+        image: postgres:16-alpine
+        env:
+          POSTGRES_DB: benchdb
+          POSTGRES_USER: postgres
+          POSTGRES_PASSWORD: postgres
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd pg_isready
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 5
+
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
 
       - name: Setup .NET
-        uses: actions/setup-dotnet@a98b56852c35b8e3190ac28c8c2271da59106c68 # v6.0.0
+        uses: actions/setup-dotnet@0f4a354dd5547a28c70b7853dbd95d5b67886e73 # v6.1.0
         with:
           dotnet-version: |
-            8.0.x
-            9.0.x
             10.0.x
 
       - name: Restore Strong Name key
@@ -60,6 +80,9 @@ jobs:
         run: dotnet build EricksonLopez.DapperExtensions.slnx --no-restore --configuration Release
 
       - name: Run benchmarks (PR head)
+        env:
+          BENCHMARK_PG_CONN: "Host=localhost;Port=5432;Database=benchdb;Username=postgres;Password=postgres"
+          BENCHMARK_PG_CONNECTION: "Host=localhost;Port=5432;Database=benchdb;Username=postgres;Password=postgres"
         run: >
           dotnet run
           --project benchmarks/EricksonLopez.DapperExtensions.PostgreSql.Benchmarks/EricksonLopez.DapperExtensions.PostgreSql.Benchmarks.csproj
@@ -78,12 +101,19 @@ jobs:
           ./scripts/verify-benchmark-gate.ps1 `
             -ReportDir ./benchmarks/pr-results `
             -BaselinePath ./benchmarks/results/baseline.json `
-            -MaxLatencyRegressionPercent ([double]$env:REGRESSION_THRESHOLD)
+            -MaxLatencyRegressionPercent ([double]$env:REGRESSION_THRESHOLD) `
+            -FailOnMissingReports
 
       - name: Upload PR benchmark results
         if: always()
-        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: pr-benchmark-results-${{ github.run_id }}
           path: benchmarks/pr-results/
           retention-days: 30
+
+      - name: Cleanup Strong Name key
+        if: always()
+        run: |
+          shred -u -z EricksonLopez.snk 2>/dev/null || rm -f EricksonLopez.snk
+          git checkout -- EricksonLopez.snk

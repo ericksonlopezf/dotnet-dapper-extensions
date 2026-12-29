@@ -13,9 +13,6 @@ using UowImpl = EricksonLopez.DapperExtensions.UnitOfWork.UnitOfWork;
 
 namespace EricksonLopez.DapperExtensions.Tests.UnitOfWork;
 
-/// <summary>
-/// Exhaustive unit and integration tests for IUnitOfWork, UnitOfWork, ISavepoint, and UnitOfWorkExtensions.
-/// </summary>
 [Collection("UnitOfWork")]
 public class UnitOfWorkTests : IAsyncLifetime
 {
@@ -51,10 +48,6 @@ public class UnitOfWorkTests : IAsyncLifetime
         await cmd.ExecuteNonQueryAsync();
     }
 
-
-    // ──────────────────────────────────────────────────────────────────────────
-    // Core transaction tests
-    // ──────────────────────────────────────────────────────────────────────────
 
     [Fact]
     public async Task BeginUnitOfWorkAsync_Returns_IUnitOfWork_WithTransaction()
@@ -123,7 +116,7 @@ public class UnitOfWorkTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ExplicitRollbackAsync_UndoesChanges()
+    public async Task RollbackAsync_AfterChanges_UndoesChanges()
     {
         var valueBefore = await ReadCounterAsync();
 
@@ -136,7 +129,7 @@ public class UnitOfWorkTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task DisposeAsync_IsIdempotent()
+    public async Task DisposeAsync_CalledTwice_IsIdempotent()
     {
         var mockTx = Substitute.For<IDbTransaction, IDisposable>();
         var uow = new UowImpl(mockTx);
@@ -147,10 +140,6 @@ public class UnitOfWorkTests : IAsyncLifetime
         mockTx.Received(1).Rollback();
         ((IDisposable)mockTx).Received(1).Dispose();
     }
-
-    // ──────────────────────────────────────────────────────────────────────────
-    // WithUnitOfWorkAsync Overloads
-    // ──────────────────────────────────────────────────────────────────────────
 
     [Fact]
     public async Task WithUnitOfWorkAsync_VoidOverload_CommitsOnSuccess()
@@ -220,10 +209,6 @@ public class UnitOfWorkTests : IAsyncLifetime
         valueAfter.Should().Be(valueBefore);
     }
 
-    // ──────────────────────────────────────────────────────────────────────────
-    // Savepoint Tests
-    // ──────────────────────────────────────────────────────────────────────────
-
     [Fact]
     public async Task CreateSavepointAsync_RollbackToSavepoint_UndoesChangesAfterSavepoint()
     {
@@ -249,10 +234,6 @@ public class UnitOfWorkTests : IAsyncLifetime
         var valueAfter = await ReadCounterAsync();
         valueAfter.Should().Be(valueBefore + 1, "only the change before the savepoint should persist");
     }
-
-    // ──────────────────────────────────────────────────────────────────────────
-    // Guards, Validation and Mock Non-DbConnection/Non-DbTransaction paths
-    // ──────────────────────────────────────────────────────────────────────────
 
     [Fact]
     public void UnitOfWork_Constructor_NullTransaction_ThrowsArgumentNullException()
@@ -414,5 +395,66 @@ public class UnitOfWorkTests : IAsyncLifetime
 
         var actNullAction2 = async () => await _connection.WithUnitOfWorkAsync((Func<IUnitOfWork, CancellationToken, Task<int>>)null!);
         await actNullAction2.Should().ThrowAsync<ArgumentNullException>().WithParameterName("action");
+    }
+
+    [Fact]
+    public async Task BeginUnitOfWorkAsync_WhenConnectionWasClosed_ClosesOwnedConnectionOnDisposeAsync()
+    {
+        using var closedConn = new SqliteConnection("Data Source=:memory:");
+        closedConn.State.Should().Be(ConnectionState.Closed);
+
+        await using (var uow = await closedConn.BeginUnitOfWorkAsync())
+        {
+            closedConn.State.Should().Be(ConnectionState.Open);
+            await uow.CommitAsync();
+        }
+
+        closedConn.State.Should().Be(ConnectionState.Closed);
+    }
+
+    [Fact]
+    public async Task ExplicitRollbackAsync_PreventsDoubleRollbackOnDispose_AndRejectsSubsequentCommit()
+    {
+        var mockTx = Substitute.For<IDbTransaction, IDisposable>();
+        var uow = new UowImpl(mockTx);
+
+        await uow.RollbackAsync();
+        await uow.RollbackAsync(); // idempotent second call
+
+        var commitAfterRollback = async () => await uow.CommitAsync();
+        await commitAfterRollback.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*already been rolled back*");
+
+        await uow.DisposeAsync();
+        mockTx.Received(1).Rollback();
+    }
+
+    [Fact]
+    public async Task CommitAsync_PreventsDoubleCommit_AndRejectsSubsequentRollback()
+    {
+        var mockTx = Substitute.For<IDbTransaction, IDisposable>();
+        var uow = new UowImpl(mockTx);
+
+        await uow.CommitAsync();
+
+        var secondCommit = async () => await uow.CommitAsync();
+        await secondCommit.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*already been committed*");
+
+        var rollbackAfterCommit = async () => await uow.RollbackAsync();
+        await rollbackAfterCommit.Should().ThrowAsync<InvalidOperationException>()
+            .WithMessage("*already been committed*");
+    }
+
+    [Theory]
+    [InlineData("sp1; DROP TABLE counter;--")]
+    [InlineData("123_starts_with_digit")]
+    [InlineData("sp-dash")]
+    [InlineData("sp space")]
+    public async Task CreateSavepointAsync_WithUnsafeIdentifier_ThrowsArgumentException(string unsafeName)
+    {
+        await using var uow = await _connection.BeginUnitOfWorkAsync();
+        var act = async () => await uow.CreateSavepointAsync(unsafeName);
+        await act.Should().ThrowAsync<ArgumentException>().WithParameterName("name");
     }
 }

@@ -29,9 +29,10 @@ await uow.ExecuteInSavepointWithRetryAsync(
 var pipeline = SqlResilienceDefaults.ForSqlServerPipeline();
 await pipeline.ExecuteAsync(async ct =>
 {
+    await using var connection = await connectionFactory(ct);
     await connection.WithUnitOfWorkAsync(async (uow, token) =>
     {
-        await connection.ExecuteAsync(sql, param, uow.Transaction);
+        await connection.ExecuteAsync(new CommandDefinition(sql, param, uow.Transaction, cancellationToken: token));
     }, cancellationToken: ct);
 });
 ```
@@ -49,8 +50,8 @@ await pipeline.ExecuteAsync(async ct =>
 ### Warning: `IL2026: Using member which has 'RequiresUnreferencedCodeAttribute'`
 - **Cause:** Direct dynamic deserialization via reflection inside custom type handlers or un-annotated entity models.
 - **Remedy:**
-  1. Add `[SqlEntity]` to your domain entity classes to enable compile-time `ReadFromDataReader()` and `GetMultiMapReaderFactory()` static method generation via `EricksonLopez.DapperExtensions.SourceGenerators`. These generated methods satisfy the `MultiMapBuilder<T>` AOT path. To use `IDataReaderMapper<T>` directly as an injectable interface, implement it manually (see Level 08 in the showcase).
-  2. For JSON type handlers (`JsonTypeHandler<T>`, `JsonbTypeHandler<T>`), supply a `JsonSerializerContext` from `System.Text.Json.Serialization` to enable compile-time JSON serialization without reflection.
+  1. Add `[SqlEntity]` to your partial domain entity types to enable compile-time `IDataReaderMapper<T>`, `ReadFromDataReader(IDataReader)`, and `GetMultiMapReaderFactory()` generation via `EricksonLopez.DapperExtensions.SourceGenerators` (`EL_DAP002` warns if `partial` is omitted). You can also implement `IDataReaderMapper<T>` manually for custom scenarios (see Level 08 in the showcase).
+  2. For JSON type handlers (`JsonTypeHandler<T>`, `JsonbTypeHandler<T>`), supply a `JsonTypeInfo<T>` from a `JsonSerializerContext` (`new JsonbTypeHandler<T>(AppJsonContext.Default.MyPayload)`) to enable compile-time JSON serialization with zero `IL2026`/`IL3050` warnings.
 
 ---
 

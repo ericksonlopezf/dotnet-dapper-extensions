@@ -10,9 +10,6 @@ using EricksonLopez.DapperExtensions.UnitOfWork;
 
 namespace EricksonLopez.DapperExtensions.Showcase.Infrastructure;
 
-/// <summary>
-/// Domain Repository implementation demonstrating transactional Dapper operations with IUnitOfWork.
-/// </summary>
 public sealed class DapperOrderRepository : IOrderRepository
 {
     public async Task CreateOrderAsync(Order order, IUnitOfWork uow, CancellationToken ct = default)

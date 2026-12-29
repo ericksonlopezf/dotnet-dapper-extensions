@@ -13,13 +13,13 @@ namespace EricksonLopez.DapperExtensions.Resilience;
 /// rather than a permanent defect (such as constraint violations or syntax errors).
 /// </para>
 /// <para>
-/// <strong>Architectural Role &amp; Convergence:</strong> In the unified EricksonLopez ecosystem,
+/// <c>Architectural Role &amp; Convergence:</c> In the unified EricksonLopez ecosystem,
 /// <c>ISqlTransientErrorDetector</c> provides database-specific classification of errors, feeding into the centralized
 /// <c>EricksonLopez.Resilience</c> engine (<c>IErrorClassifier</c>). <c>DapperExtensions</c> classifies the database
 /// operation context, while <c>EricksonLopez.Resilience</c> determines and orchestrates the retry/circuit-breaker policy.
 /// </para>
 /// <para>
-/// <strong>Critical rule:</strong> Only wrap the entire transactional unit with a retry policy.
+/// <c>Critical rule:</c> Only wrap the entire transactional unit with a retry policy.
 /// Never retry individual SQL statements inside an existing transaction.
 /// </para>
 /// </remarks>

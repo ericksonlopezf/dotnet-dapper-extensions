@@ -7,20 +7,6 @@ namespace EricksonLopez.DapperExtensions.MultiMap;
 /// <summary>
 /// Describes how to split and hydrate an entity type in a multi-mapping query result.
 /// </summary>
-/// <remarks>
-/// <para>
-/// <see cref="MultiMapDescriptor"/> is an <b>extensibility surface</b> for consumers who need to
-/// introspect or compose multi-map configurations at runtime — for example, when building
-/// dynamic multi-entity pipelines, diagnostic tooling, or custom query runners that sit
-/// outside of <see cref="MultiMapBuilder{TReturn}"/>.
-/// </para>
-/// <para>
-/// <see cref="MultiMapBuilder{TReturn}"/> does <b>not</b> use this descriptor internally; it manages
-/// mappings as lightweight anonymous tuples for performance. Consumers who need a typed,
-/// inspectable mapping descriptor can construct a <see cref="MultiMapDescriptor"/> alongside
-/// a <see cref="MultiMapBuilder{TReturn}"/> invocation.
-/// </para>
-/// </remarks>
 public sealed class MultiMapDescriptor
 {
     /// <summary>
@@ -50,12 +36,19 @@ public sealed class MultiMapDescriptor
     /// <param name="tableName">The database table name associated with the entity.</param>
     /// <param name="columnNames">The column names occupied by this entity in the result set.</param>
     /// <param name="readerFactory">The factory delegate that hydrates an entity instance from an <see cref="IDataReader"/> row.</param>
+    /// <exception cref="ArgumentNullException"><paramref name="entityType"/>, <paramref name="columnNames"/>, or <paramref name="readerFactory"/> is <see langword="null"/>.</exception>
+    /// <exception cref="ArgumentException"><paramref name="tableName"/> is empty or whitespace.</exception>
     public MultiMapDescriptor(
         Type entityType,
         string tableName,
         string[] columnNames,
         Func<IDataReader, object> readerFactory)
     {
+        ArgumentNullException.ThrowIfNull(entityType);
+        ArgumentException.ThrowIfNullOrWhiteSpace(tableName);
+        ArgumentNullException.ThrowIfNull(columnNames);
+        ArgumentNullException.ThrowIfNull(readerFactory);
+
         EntityType = entityType;
         TableName = tableName;
         ColumnNames = columnNames;

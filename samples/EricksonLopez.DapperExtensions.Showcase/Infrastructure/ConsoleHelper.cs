@@ -3,9 +3,6 @@ using System;
 
 namespace EricksonLopez.DapperExtensions.Showcase.Infrastructure;
 
-/// <summary>
-/// Utility helper for formatting CLI output and level banners in Showcase.
-/// </summary>
 public static class ConsoleHelper
 {
     public static void PrintHeader(int level, string title, string description)

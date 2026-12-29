@@ -94,7 +94,7 @@ public class SqlServerTransientErrorDetectorTests : TransientErrorDetectorTestsB
     }
 
     [Fact]
-    public void Default_ReturnsSingleton()
+    public void Default_RepeatedAccess_ReturnsSingletonInstance()
     {
         SqlServerTransientErrorDetector.Default.Should().BeSameAs(SqlServerTransientErrorDetector.Default);
     }
@@ -194,7 +194,7 @@ public class PostgreSqlTransientErrorDetectorTests : TransientErrorDetectorTests
     }
 
     [Fact]
-    public void Default_ReturnsSingleton()
+    public void Default_RepeatedAccess_ReturnsSingletonInstance()
     {
         PostgreSqlTransientErrorDetector.Default.Should().BeSameAs(PostgreSqlTransientErrorDetector.Default);
     }
@@ -279,7 +279,7 @@ public class MySqlTransientErrorDetectorTests : TransientErrorDetectorTestsBase<
     }
 
     [Fact]
-    public void Default_ReturnsSingleton()
+    public void Default_RepeatedAccess_ReturnsSingletonInstance()
     {
         MySqlTransientErrorDetector.Default.Should().BeSameAs(MySqlTransientErrorDetector.Default);
     }
@@ -337,7 +337,6 @@ public class SqliteTransientErrorDetectorTests : TransientErrorDetectorTestsBase
     [InlineData("database is locked")]
     [InlineData("unable to open database")]
     [InlineData("disk I/O error")]
-    [InlineData("database disk image is malformed")]
     [InlineData("SQLITE_BUSY error")]
     [InlineData("SQLITE_LOCKED error")]
     public void IsTransient_MessageContainsTransientKeyword_ReturnsTrue(string message)
@@ -350,6 +349,8 @@ public class SqliteTransientErrorDetectorTests : TransientErrorDetectorTestsBase
     [InlineData("syntax error near SELECT")]
     [InlineData("table users already exists")]
     [InlineData("UNIQUE constraint failed: users.id")]
+    [InlineData("database disk image is malformed")]
+    [InlineData("cannot start a transaction within a transaction")]
     public void IsTransient_PermanentError_ReturnsFalse(string message)
     {
         var ex = new Exception(message);
@@ -357,7 +358,20 @@ public class SqliteTransientErrorDetectorTests : TransientErrorDetectorTestsBase
     }
 
     [Fact]
-    public void Default_ReturnsSingleton()
+    public void IsTransient_RealSqliteException_UsesSqliteErrorCodeInsteadOfHResult()
+    {
+        var busyEx = new Microsoft.Data.Sqlite.SqliteException("SQLite Error 5: 'database is locked'.", 5);
+        Sut.IsTransient(busyEx).Should().BeTrue();
+
+        var constraintEx = new Microsoft.Data.Sqlite.SqliteException("SQLite Error 19: 'UNIQUE constraint failed: connection.id'.", 19);
+        Sut.IsTransient(constraintEx).Should().BeFalse();
+
+        var corruptEx = new Microsoft.Data.Sqlite.SqliteException("SQLite Error 11: 'database disk image is malformed'.", 11);
+        Sut.IsTransient(corruptEx).Should().BeFalse();
+    }
+
+    [Fact]
+    public void Default_RepeatedAccess_ReturnsSingletonInstance()
     {
         SqliteTransientErrorDetector.Default.Should().BeSameAs(SqliteTransientErrorDetector.Default);
     }
@@ -367,6 +381,18 @@ public class OracleTransientErrorDetectorTests : TransientErrorDetectorTestsBase
 {
     protected override OracleTransientErrorDetector Sut => OracleTransientErrorDetector.Default;
 
+    private sealed class FakeProviderNumberDbException : DbException
+    {
+        public FakeProviderNumberDbException(string message, int number, Exception? innerException = null)
+            : base(message, innerException)
+        {
+            Number = number;
+        }
+
+        public int Number { get; }
+
+        public override int ErrorCode => -2146232060;
+    }
 
     [Theory]
     [InlineData(60)]
@@ -446,8 +472,54 @@ public class OracleTransientErrorDetectorTests : TransientErrorDetectorTestsBase
     }
 
     [Fact]
-    public void Default_ReturnsSingleton()
+    public void IsTransient_ProviderNumberProperty_And_NonDbExceptionGuards_WorkAcrossDetectors()
+    {
+        // Provider-specific Number property when DbException.ErrorCode is HResult (-2146232060)
+        SqlServerTransientErrorDetector.Default.IsTransient(new FakeProviderNumberDbException("Deadlock", 1205)).Should().BeTrue();
+        SqlServerTransientErrorDetector.Default.IsTransient(new FakeProviderNumberDbException("Invalid column name 'connection'", 207)).Should().BeFalse();
+
+        MySqlTransientErrorDetector.Default.IsTransient(new FakeProviderNumberDbException("Deadlock", 1213)).Should().BeTrue();
+        MySqlTransientErrorDetector.Default.IsTransient(new FakeProviderNumberDbException("Unknown column 'deadlock'", 1054)).Should().BeFalse();
+
+        OracleTransientErrorDetector.Default.IsTransient(new FakeProviderNumberDbException("Deadlock", 60)).Should().BeTrue();
+        OracleTransientErrorDetector.Default.IsTransient(new FakeProviderNumberDbException("ORA-00904: invalid identifier 'timeout'", 904)).Should().BeFalse();
+
+        // Non-DbException framework exceptions containing keywords like "Connection", "serialization", or "timeout" must NOT be retried
+        var invalidOp = new InvalidOperationException("The ConnectionString property has not been initialized.");
+        var argEx = new ArgumentException("Command timeout must be greater than zero.");
+        var jsonEx = new System.Text.Json.JsonException("Serialization failed during connection");
+        SqlServerTransientErrorDetector.Default.IsTransient(invalidOp).Should().BeFalse();
+        PostgreSqlTransientErrorDetector.Default.IsTransient(invalidOp).Should().BeFalse();
+        MySqlTransientErrorDetector.Default.IsTransient(invalidOp).Should().BeFalse();
+        SqliteTransientErrorDetector.Default.IsTransient(invalidOp).Should().BeFalse();
+        OracleTransientErrorDetector.Default.IsTransient(argEx).Should().BeFalse();
+        SqlServerTransientErrorDetector.Default.IsTransient(jsonEx).Should().BeFalse();
+        PostgreSqlTransientErrorDetector.Default.IsTransient(jsonEx).Should().BeFalse();
+        MySqlTransientErrorDetector.Default.IsTransient(jsonEx).Should().BeFalse();
+        SqliteTransientErrorDetector.Default.IsTransient(jsonEx).Should().BeFalse();
+        OracleTransientErrorDetector.Default.IsTransient(jsonEx).Should().BeFalse();
+
+        // Outer DbException with non-transient provider Number wrapping an inner transient TimeoutException must still be detected as transient
+        var wrappedSqlServer = new FakeProviderNumberDbException("Wrapper error", 50000, new TimeoutException("Socket timed out"));
+        var wrappedMySql = new FakeProviderNumberDbException("Wrapper error", 1054, new TimeoutException("Socket timed out"));
+        var wrappedOracle = new FakeProviderNumberDbException("Wrapper error", 904, new TimeoutException("Socket timed out"));
+        SqlServerTransientErrorDetector.Default.IsTransient(wrappedSqlServer).Should().BeTrue();
+        MySqlTransientErrorDetector.Default.IsTransient(wrappedMySql).Should().BeTrue();
+        OracleTransientErrorDetector.Default.IsTransient(wrappedOracle).Should().BeTrue();
+
+        // PostgreSQL DbException with authoritative non-transient SqlState (42703 undefined_column) mentioning 'connection' must NOT be retried
+        var pgUndefinedCol = new TestDbException("column \"connection\" does not exist", sqlState: "42703");
+        PostgreSqlTransientErrorDetector.Default.IsTransient(pgUndefinedCol).Should().BeFalse();
+
+        var pgUndefinedColViaData = new TestDbException("column \"connection\" does not exist");
+        pgUndefinedColViaData.Data["SqlState"] = "42703";
+        PostgreSqlTransientErrorDetector.Default.IsTransient(pgUndefinedColViaData).Should().BeFalse();
+    }
+
+    [Fact]
+    public void Default_RepeatedAccess_ReturnsSingletonInstance()
     {
         OracleTransientErrorDetector.Default.Should().BeSameAs(OracleTransientErrorDetector.Default);
     }
 }
+

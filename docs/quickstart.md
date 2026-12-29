@@ -105,6 +105,6 @@ app.MapGet("/products", async (string? afterCursor, int? pageSize, IDbConnection
 ## 5. Next Steps
 
 - Explore [Getting Started Guide](getting-started.md) for full configuration.
-- Check out the [Cookbook](cookbook.md) for battle-tested patterns.
+- See the [Cookbook](cookbook.md) for production query, transaction, and bulk ingestion recipes.
 - Read [Best Practices](best-practices.md) for architectural guidelines.
-- Explore the [Showcase Documentation](showcase/README.md) for 11 progressive learning levels.
+- Explore the [Showcase Documentation](showcase/readme.md) for 12 progressive learning levels (Level 00 to Level 11).

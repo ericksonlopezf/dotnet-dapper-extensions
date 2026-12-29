@@ -7,9 +7,6 @@ using EricksonLopez.DapperExtensions.UnitOfWork;
 
 namespace EricksonLopez.DapperExtensions.Showcase.Infrastructure;
 
-/// <summary>
-/// Domain Repository interface demonstrating IUnitOfWork coordination.
-/// </summary>
 public interface IOrderRepository
 {
     Task CreateOrderAsync(Order order, IUnitOfWork uow, CancellationToken ct = default);

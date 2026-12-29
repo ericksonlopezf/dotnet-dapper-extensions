@@ -16,7 +16,7 @@ public static class BulkDataTableBuilder
     /// <typeparam name="T">The entity type to bulk-insert.</typeparam>
     /// <param name="items">The collection of entities to insert.</param>
     /// <returns>A new <see cref="BulkDataTableBuilder{T}"/> instance.</returns>
-    /// <exception cref="ArgumentNullException"><paramref name="items"/> is <see langword="null"/></exception>
+    /// <exception cref="ArgumentNullException"><paramref name="items"/> is <see langword="null"/>.</exception>
     public static BulkDataTableBuilder<T> From<T>(IEnumerable<T> items)
     {
         ArgumentNullException.ThrowIfNull(items);

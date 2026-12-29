@@ -11,6 +11,7 @@ A clear and concise description of what the bug is.
 
 ## Affected Package(s)
 - [ ] `EricksonLopez.DapperExtensions` (Core)
+- [ ] `EricksonLopez.DapperExtensions.Analyzers`
 - [ ] `EricksonLopez.DapperExtensions.DependencyInjection`
 - [ ] `EricksonLopez.DapperExtensions.HealthChecks`
 - [ ] `EricksonLopez.DapperExtensions.MariaDb`
@@ -23,7 +24,7 @@ A clear and concise description of what the bug is.
 - [ ] `EricksonLopez.DapperExtensions.SqlServer`
 
 ## Target Framework & Environment
-- **.NET SDK / Runtime:** [.NET 8.0 / .NET 9.0 / .NET 10.0]
+- **.NET SDK / Runtime:** [.NET 10.0 LTS (e.g., 10.0.100)]
 - **Database Engine & Version:** [e.g., PostgreSQL 16, SQL Server 2022, MySQL 8.4, SQLite 3.45, Oracle 23c]
 - **Operating System:** [Windows / Linux / macOS]
 - **Native AOT:** [Yes / No]
