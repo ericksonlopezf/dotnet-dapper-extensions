@@ -798,7 +798,7 @@ flowchart TD
 - **Stryker.NET Mutation Score $\ge 95\%$**: All 12 packages are validated against Stryker.NET mutation testing matrices.
 - **Native AOT Smoke Testing**: `tests/EricksonLopez.DapperExtensions.AotSmokeTest` is compiled with `PublishAot=true` and executed in Linux CI environments.
 - **Deterministic Assembly Signing**: Every published assembly is strong-named (`EricksonLopez.snk`) with a canonical public key.
-- **Supply Chain Security**: Sigstore build provenance attestation via `actions/attest-build-provenance` and passwordless OIDC publishing via `NuGet/login@v1`.
+- **Supply Chain Security**: Sigstore build provenance attestation via `actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8` (`v4.2.2`) and passwordless OIDC publishing via `NuGet/login@8d196754b4036150537f80ac539e15c2f1028841` (`v1.2.0`).
 
 ### Deterministic In-Memory Unit Testing
 
@@ -908,8 +908,8 @@ public sealed class UnitOfWorkLifecycleTests : IAsyncLifetime
 | `EricksonLopez.DapperExtensions.SqlServer` | `net10.0` | ⚠️ Partial\* (`EX-AOT-PARTIAL`) | ✅ Trimmable | Microsoft.Data.SqlClient 7.x (7.1.0); upstream `SqlClient` / Dapper fallbacks |
 | `EricksonLopez.DapperExtensions.MySql` | `net10.0` | ✅ Full | ✅ Trimmable | MySqlConnector 2.x (2.6.2) |
 | `EricksonLopez.DapperExtensions.MariaDb` | `net10.0` | ✅ Full | ✅ Trimmable | MySqlConnector 2.x (2.6.2) |
-| `EricksonLopez.DapperExtensions.Oracle` | `net10.0` | ⚠️ Partial\* (`EX-AOT-PARTIAL`) | ✅ Trimmable | Oracle.ManagedDataAccess.Core 23.x (23.26.301); upstream driver reflection |
-| `EricksonLopez.DapperExtensions.Sqlite` | `net10.0` | ✅ Full | ✅ Trimmable | Microsoft.Data.Sqlite 10.x (10.0.12) |
+| `EricksonLopez.DapperExtensions.Oracle` | `net10.0` | ⚠️ Partial\* (`EX-AOT-PARTIAL`) | ✅ Trimmable | Oracle.ManagedDataAccess.Core 23.x (23.26.401); upstream driver reflection |
+| `EricksonLopez.DapperExtensions.Sqlite` | `net10.0` | ✅ Full | ✅ Trimmable | Microsoft.Data.Sqlite 10.x (10.0.15) |
 
 \* *`EX-AOT-PARTIAL`: These assemblies enable `<IsAotCompatible>true</IsAotCompatible>` and `<EnableTrimAnalyzer>true</EnableTrimAnalyzer>`, and their `[SqlEntity]` source-generated `IDataReaderMapper<T>` / `FromCompiled` / `QueryCompiled*` paths are verified in `AotSmokeTest`. However, unannotated Dapper reflection fallbacks (`QueryAsync<T>`, `StreamAsync<T>` without `rowParser`) and upstream `Microsoft.Data.SqlClient` / `Oracle.ManagedDataAccess.Core` drivers contain reflection paths (`ILLink.Descriptors.xml` / `rd.xml` preserved).*
 

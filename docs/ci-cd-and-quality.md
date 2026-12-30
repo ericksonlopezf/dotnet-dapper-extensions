@@ -42,7 +42,7 @@ flowchart TD
         TriggerPublish --> VerifyGate["verify-mutation-gate.js (Freshness <= 7d, Zero src/ drift, Score >= 95%)"]
         VerifyGate --> Pack["dotnet pack (12 Packages)"]
         Pack --> Attest["actions/attest-build-provenance (Sigstore OIDC)"]
-        Attest --> NuGetLogin["NuGet/login@v1 (OIDC Trusted Publishing)"]
+        Attest --> NuGetLogin["NuGet/login@8d196754... v1.2.0 (OIDC)"]
         NuGetLogin --> Push["dotnet nuget push --skip-duplicate"]
         Push --> NuGetOrg[("NuGet.org Official Gallery")]
     end
@@ -93,7 +93,7 @@ flowchart TD
 - **Steps:**
   1. **Checkout**: Full Git history (`fetch-depth: 0`).
   2. **Setup .NET**: Installs .NET SDK `10.0.x`.
-  3. **Restore Strong Name Key**: Decodes `SNK_KEY` to `EricksonLopez.snk` in the repository root (matched by `Directory.Build.props` `Exists()` conditional).
+  3. **Verify / Restore Strong Name Key**: Uses committed `EricksonLopez.snk` (Standard 2A; optionally overwritten when `SNK_KEY` secret is provided) and `PublicSign=true` locally (`Directory.Build.props`).
   4. **Setup Java & SonarScanner**: Installs OpenJDK 17 and `dotnet-sonarscanner`.
   5. **SonarCloud Begin**: Configures exclusions for tests/benchmarks/generators.
   6. **Build (Release)**: `dotnet build EricksonLopez.DapperExtensions.slnx --configuration Release`.
@@ -158,8 +158,9 @@ flowchart TD
 - **Publish Flow:**
   1. Executes full test suite with coverage upload.
   2. Packs all 12 packages with resolved SemVer (`-p:VersionPrefix=$VERSION`).
-  3. Generates **Sigstore Build Provenance Attestation** via `actions/attest-build-provenance@v2`.
-  4. Authenticates to NuGet.org via short-lived OIDC (`NuGet/login@v1`).
+  3. Generates **Sigstore Build Provenance Attestation** via `actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8` (`v4.2.2`).
+  4. Authenticates to NuGet.org via short-lived OIDC (`NuGet/login@8d196754b4036150537f80ac539e15c2f1028841`, `v1.2.0`).
+  5. Uses full keypair signing (`PublicSign=false`) during release packing (`EricksonLopez.snk` with optional `SNK_KEY` override).
   5. Pushes `.nupkg` packages to NuGet.org with `--skip-duplicate`.
   6. Creates official GitHub Release with release package inventory table.
 
@@ -231,6 +232,6 @@ flowchart TD
 | **Dependency Auditing** | `NuGetAudit=true`, `NuGetAuditMode=all`, `NuGetAuditLevel=low` | Build fails on known vulnerable dependencies |
 | **Assembly Signing** | Strong Name Key (`EricksonLopez.snk`) | Deterministic assembly signing on all assemblies |
 | **Provenance Attestation** | Sigstore OIDC (`actions/attest-build-provenance`) | Cryptographic build provenance for all packages |
-| **NuGet Authentication** | NuGet Trusted Publishing (OIDC via `NuGet/login@v1`) | Zero static API keys or long-lived secrets |
+| **NuGet Authentication** | NuGet Trusted Publishing (OIDC via `NuGet/login@8d196754b4036150537f80ac539e15c2f1028841`, `v1.2.0`) | Zero static API keys or long-lived secrets |
 | **Benchmark Regression** | BenchmarkDotNet + PowerShell assertion script (`scripts/verify-benchmark-gate.ps1`) | Max allowed performance regression: $\le 5\%$ (Heap allocation: 0 B) |
 | **Native AOT Safety** | `EnableTrimAnalyzer=true` + `aot-smoke-test.yml` | Zero trimmer warnings (`IL2026`, `IL3050`) allowed |

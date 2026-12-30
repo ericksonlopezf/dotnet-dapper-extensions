@@ -17,7 +17,7 @@ Architecture guides, API references, and operational recipes for **EricksonLopez
 | ⚡ [**Performance & Tuning Guide**](performance.md) | Zero-allocation optimization, Native AOT trimming, and throughput benchmarks. | Performance Engineers |
 | 🛠️ [**Troubleshooting Guide**](troubleshooting.md) | Diagnosis of SQLSTATE error codes, connection timeouts, and AOT trimming warnings. | DevOps & Developers |
 | 🔄 [**Migration Guide**](migration-guide.md) | Steps for migrating from Vanilla Dapper or Entity Framework Core. | Migration Teams |
-| ⬆️ [**Migration Guide (v2 → v3)**](migration-v3.md) | Breaking changes (`BC-006..BC-009`), upstream v3 dependencies, and package upgrades. | Upgrading Teams |
+| ⬆️ [**Migration Guide (v2 → v3)**](migration-v3.md) | Breaking changes (`BC-010..BC-024`), upstream v3 dependencies, and package upgrades. | Upgrading Teams |
 | ❓ [**Frequently Asked Questions (FAQ)**](faq.md) | Technical FAQs, tradeoffs, and architectural justifications. | General Reference |
 | 🛡️ [**CI/CD, Build & Quality Gates**](ci-cd-and-quality.md) | GitHub Actions workflows, Stryker mutation testing, Codecov, and SonarCloud. | DevOps & Maintainers |
 | 🧪 [**Testing Roadmap & Quality Strategy**](testing-roadmap.md) | Quality thresholds, mutation testing matrix, and QA work unit tracking. | QA Engineers & Maintainers |

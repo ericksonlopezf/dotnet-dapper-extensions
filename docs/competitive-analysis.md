@@ -31,8 +31,8 @@ This document outlines the comparative architectural analysis between `EricksonL
 
 ### PostgreSQL `UNNEST` vs Row-by-Row
 Using PostgreSQL `UNNEST` enables single-round-trip batch streaming directly to the database engine wire protocol. By converting collections into typed arrays (`bigint[]`, `text[]`, `numeric[]`), client-side query parsing and execution planning are consolidated into a single operation, resulting in:
-- **Up to 33.1x faster execution** for 10,000 entities.
-- **96% lower GC allocations** (1.2 MB vs 31.8 MB).
+- **296.0x faster vs auto-commit (`73.084 ms` vs `21,630.715 ms`) and 66.6x faster vs single transaction (`4,867.991 ms`)** for 10,000 entities.
+- **94.9% lower GC allocations** (`943.9 KB` vs `18,594.24 KB`).
 - Complete isolation within standard ADO.NET transactions.
 
 ### SQL Server `SqlBulkCopy` vs Parameterized Batches

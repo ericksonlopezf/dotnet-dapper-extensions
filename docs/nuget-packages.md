@@ -62,28 +62,28 @@ Configured centrally in `Directory.Packages.props`:
 | Dependency | Pinned Version | Consumed By |
 |---|:---:|---|
 | `Dapper` | `2.1.89` | Core, All Dialect Providers, Showcase |
-| `Microsoft.SourceLink.GitHub` | `10.0.401` | All Projects (`Directory.Build.props`) |
+| `Microsoft.SourceLink.GitHub` | `11.0.100` | All Projects (`Directory.Build.props`) |
 | `Microsoft.Extensions.Resilience` | `10.10.0` | Core, Showcase |
-| `Microsoft.Extensions.DependencyInjection.Abstractions` | `10.0.16` | DI, OpenTelemetry, HealthChecks |
-| `Microsoft.Extensions.DependencyInjection` | `10.0.16` | DI/HC/OTel Tests, AotSmokeTest, Showcase |
+| `Microsoft.Extensions.DependencyInjection.Abstractions` | `11.0.1` | DI, OpenTelemetry, HealthChecks |
+| `Microsoft.Extensions.DependencyInjection` | `11.0.1` | DI/HC/OTel Tests, AotSmokeTest, Showcase |
 | `Microsoft.Extensions.Diagnostics.HealthChecks.Abstractions` | `10.0.12` | HealthChecks |
 | `Microsoft.Extensions.Diagnostics.HealthChecks` | `10.0.12` | HealthChecks, Showcase, AotSmokeTest |
-| `OpenTelemetry.Api` | `1.19.1` | OpenTelemetry, Showcase |
+| `OpenTelemetry.Api` | `1.22.0` | OpenTelemetry, Showcase |
 | `Npgsql` | `10.0.3` | PostgreSql |
 | `Microsoft.Data.SqlClient` | `7.1.0` | SqlServer |
 | `System.Security.Cryptography.Pkcs` | `10.0.16` | Transitive security pin for `Microsoft.Data.SqlClient` |
 | `MySqlConnector` | `2.6.2` | MySql, MariaDb |
-| `Oracle.ManagedDataAccess.Core` | `23.26.301` | Oracle |
-| `Microsoft.Data.Sqlite` | `10.0.12` | Sqlite, AotSmokeTest, Showcase |
+| `Oracle.ManagedDataAccess.Core` | `23.26.401` | Oracle |
+| `Microsoft.Data.Sqlite` | `10.0.15` | Sqlite, AotSmokeTest, Showcase |
 | `Microsoft.CodeAnalysis.CSharp` | `5.9.0` | Analyzers, SourceGenerators, SourceGenerators.Tests |
 | `Microsoft.CodeAnalysis.Analyzers` | `5.9.0` | Analyzers, SourceGenerators |
 | `BenchmarkDotNet` | `0.15.8` | Benchmarks |
-| `Microsoft.NET.Test.Sdk` | `18.10.1` | Test Suites |
-| `xunit` / `xunit.runner.visualstudio` | `2.9.3` / `4.0.0` | Test Suites |
-| `Testcontainers.*` | `4.15.0` | Integration Test Suites (`PostgreSql`, `MsSql`, `MySql`, `MariaDb`, `Oracle`) |
+| `Microsoft.NET.Test.Sdk` | `18.12.0` | Test Suites |
+| `xunit` / `xunit.runner.visualstudio` | `2.9.3` / `4.0.1` | Test Suites |
+| `Testcontainers.*` | `4.17.0` | Integration Test Suites (`PostgreSql`, `MsSql`, `MySql`, `MariaDb`, `Oracle`) |
 | `AwesomeAssertions` | `9.6.0` | Test Suites |
 | `NSubstitute` | `6.2.0` | Unit Test Suites |
-| `coverlet.collector` | `10.0.1` | Test Suites |
+| `coverlet.collector` | `10.1.1` | Test Suites |
 
 ---
 
@@ -105,20 +105,20 @@ The following packages are produced by upstream sibling repositories and consume
 
 | Package | Target Framework | .NET 10.0 LTS | Native AOT |
 |---|:---:|:---:|:---:|
-| `EricksonLopez.DapperExtensions` | `net10.0` | ✅ Supported | ✅ Compatible\* |
-| `EricksonLopez.DapperExtensions.DependencyInjection` | `net10.0` | ✅ Supported | ✅ Compatible\* |
-| `EricksonLopez.DapperExtensions.HealthChecks` | `net10.0` | ✅ Supported | ✅ Compatible |
-| `EricksonLopez.DapperExtensions.OpenTelemetry` | `net10.0` | ✅ Supported | ✅ Compatible |
+| `EricksonLopez.DapperExtensions` | `net10.0` | ✅ Supported | ⚠️ Partial\* (`EX-AOT-PARTIAL`) |
+| `EricksonLopez.DapperExtensions.DependencyInjection` | `net10.0` | ✅ Supported | ✅ Full |
+| `EricksonLopez.DapperExtensions.HealthChecks` | `net10.0` | ✅ Supported | ✅ Full |
+| `EricksonLopez.DapperExtensions.OpenTelemetry` | `net10.0` | ✅ Supported | ✅ Full |
 | `EricksonLopez.DapperExtensions.SourceGenerators` | `netstandard2.0` | ✅ Supported | ✅ Native (Analyzer Host) |
 | `EricksonLopez.DapperExtensions.Analyzers` | `netstandard2.0` | ✅ Supported | ✅ Native (Analyzer Host) |
-| `EricksonLopez.DapperExtensions.PostgreSql` | `net10.0` | ✅ Supported | ✅ Compatible\* |
-| `EricksonLopez.DapperExtensions.SqlServer` | `net10.0` | ✅ Supported | ✅ Compatible\* |
-| `EricksonLopez.DapperExtensions.MySql` | `net10.0` | ✅ Supported | ✅ Compatible\* |
-| `EricksonLopez.DapperExtensions.MariaDb` | `net10.0` | ✅ Supported | ✅ Compatible\* |
-| `EricksonLopez.DapperExtensions.Oracle` | `net10.0` | ✅ Supported | ✅ Compatible\* |
-| `EricksonLopez.DapperExtensions.Sqlite` | `net10.0` | ✅ Supported | ✅ Compatible\* |
+| `EricksonLopez.DapperExtensions.PostgreSql` | `net10.0` | ✅ Supported | ✅ Full\* |
+| `EricksonLopez.DapperExtensions.SqlServer` | `net10.0` | ✅ Supported | ⚠️ Partial\* (`EX-AOT-PARTIAL`) |
+| `EricksonLopez.DapperExtensions.MySql` | `net10.0` | ✅ Supported | ✅ Full\* |
+| `EricksonLopez.DapperExtensions.MariaDb` | `net10.0` | ✅ Supported | ✅ Full\* |
+| `EricksonLopez.DapperExtensions.Oracle` | `net10.0` | ✅ Supported | ⚠️ Partial\* (`EX-AOT-PARTIAL`) |
+| `EricksonLopez.DapperExtensions.Sqlite` | `net10.0` | ✅ Supported | ✅ Full\* |
 
-\* **Native AOT compatibility is conditional.** Full AOT safety requires decorating entities with `[SqlEntity]` and referencing `EricksonLopez.DapperExtensions.SourceGenerators` (which implements `IDataReaderMapper<T>`, `ReadFromDataReader()`, and `GetMultiMapReaderFactory()`), and supplying `JsonTypeInfo<T>` when registering JSON/JSONB type handlers. Without `[SqlEntity]`, `MultiMapBuilder<TReturn>` and `DapperStreamingExtensions.StreamAsync<T>` invoke Dapper's reflection-based row parsers. See ADR-006 for the full analysis.
+\* **`EX-AOT-PARTIAL` and Conditional JSON Handler Notes:** Full AOT safety requires decorating entities with `[SqlEntity]` and referencing `EricksonLopez.DapperExtensions.SourceGenerators` (which implements `IDataReaderMapper<T>`, `ReadFromDataReader()`, and `GetMultiMapReaderFactory()`), and supplying `JsonTypeInfo<T>` when registering JSON/JSONB type handlers. `Core`, `SqlServer`, and `Oracle` carry `EX-AOT-PARTIAL` classification due to unannotated Dapper reflection fallbacks (`MultiMapBuilder<TReturn>`, `DapperStreamingExtensions.StreamAsync<T>`) and upstream `Microsoft.Data.SqlClient` / `Oracle.ManagedDataAccess.Core` reflection paths. See ADR-006 for the full analysis.
 
 ---
 
